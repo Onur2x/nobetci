@@ -165,6 +165,18 @@ public class MainActivity extends Activity {
         startNetLoop();
         ui.postDelayed(watchdog, 4000);
         ui.postDelayed(trimTask, 5000);
+
+        // Onceki oturumda nobetci acik kaldiysa geri yukle (park nobeti degilse)
+        if (prefs.getBoolean("sentry_on", false)
+                && !prefs.getBoolean(SentinelService.PREF_AUTO, false)) {
+            ui.postDelayed(() -> {
+                if (!sentryOn) setSentry(true, false);
+            }, 2500);
+        }
+        // Park nobeti aciksa servisi garanti et
+        if (prefs.getBoolean(SentinelService.PREF_AUTO, false)) {
+            SentinelService.start(this);
+        }
     }
 
     private void loadMap() {
@@ -366,7 +378,7 @@ public class MainActivity extends Activity {
             } catch (Throwable ignored) {
             }
             try {
-                Thread.sleep(2500);
+                Thread.sleep(15000);
             } catch (InterruptedException e) {
                 break;
             }
@@ -579,7 +591,8 @@ public class MainActivity extends Activity {
         Button stop = new Button(this);
         stop.setText("Durdur");
         sentryBtn = new Button(this);
-        sentryBtn.setText("Nobetci: KAPALI");
+        sentryBtn.setText(prefs.getBoolean("sentry_on", false)
+                ? "Nobetci: ACIK" : "Nobetci: KAPALI");
         Button videoBtn = new Button(this);
         videoBtn.setText("Video 10sn");
         storageBtn = new Button(this);
@@ -815,8 +828,15 @@ public class MainActivity extends Activity {
     }
 
     private void setSentry(boolean on) {
+        setSentry(on, true);
+    }
+
+    private void setSentry(boolean on, boolean persist) {
         sentryOn = on;
         sentryBtn.setText(on ? "Nobetci: ACIK" : "Nobetci: KAPALI");
+        if (persist) {
+            prefs.edit().putBoolean("sentry_on", on).apply();
+        }
         ui.removeCallbacks(sampleTask);
         ui.removeCallbacks(sentryStart);
         if (on) {
@@ -859,7 +879,7 @@ public class MainActivity extends Activity {
         }
         if (worst > threshold()) {
             long now = System.currentTimeMillis();
-            if (now - lastEventMs > 5000) {
+            if (now - lastEventMs > 30000) {
                 lastEventMs = now;
                 eventCount++;
                 final int tile = worstTile;

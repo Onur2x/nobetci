@@ -8,6 +8,8 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -36,6 +38,8 @@ public class SentinelService extends Service {
     private volatile boolean running = false;
     private Thread worker;
     private PowerManager.WakeLock lock;
+    private final Bitmap[] prevSnap = new Bitmap[4];
+    private volatile long lastPushMs = 0;
 
     public static void start(Context c) {
         try {
@@ -140,13 +144,19 @@ public class SentinelService extends Service {
                         Thread.sleep(1800);
                     } catch (InterruptedException ignored) {
                     }
-                    // Her kameradan gercek (ekransiz GL) JPEG al
+                    // Her kameradan gercek (ekransiz GL) JPEG al + hareket algila
                     for (int ch = 1; ch <= cams.length; ch++) {
                         if (recs[ch - 1] == null) continue;
                         File jf = new File(dir, "park_" + cams[ch - 1] + "_" + stamp + ".jpg");
                         boolean okj = recs[ch - 1].snapshot(jf, 2500);
                         log("foto " + cams[ch - 1] + "=" + okj
                                 + (jf.exists() ? (" " + (jf.length() / 1024) + "KB") : ""));
+                        if (okj) {
+                            try {
+                                checkMotion(ch, cams[ch - 1], jf);
+                            } catch (Throwable ignored) {
+                            }
+                        }
                     }
                 }
                 while (running && (System.currentTimeMillis() - segStart) < SEG_MS) {
@@ -180,8 +190,67 @@ public class SentinelService extends Service {
         }
     }
 
-    private void log(String s) {
+    /** Gercek JPEG karesinden hareket algilar; tetiklenirse telefona gonderir. */
+    private void checkMotion(int ch, String cam, File jpg) {
+        Bitmap tiny;
         try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inSampleSize = 8;
+            tiny = BitmapFactory.decodeFile(jpg.getAbsolutePath(), o);
+        } catch (Throwable t) {
+            return;
+        }
+        if (tiny == null) return;
+        Bitmap prev = prevSnap[ch - 1];
+        prevSnap[ch - 1] = tiny;
+        if (prev == null) return;
+
+        double d = diff(prev, tiny);
+        long now = System.currentTimeMillis();
+        String reason = "skor=" + String.format(Locale.US, "%.3f", d);
+        log("hareket " + cam + " " + reason);
+        if (d > 0.12 && now - lastPushMs > 60000) {
+            lastPushMs = now;
+            pushPhoto(jpg, cam, reason);
+        }
+    }
+
+    private static double diff(Bitmap a, Bitmap b) {
+        if (a == null || b == null) return 0;
+        if (a.getWidth() != b.getWidth() || a.getHeight() != b.getHeight()) return 1;
+        int w = a.getWidth();
+        int h = a.getHeight();
+        long sum = 0;
+        int count = 0;
+        for (int y = 0; y < h; y += 2) {
+            for (int x = 0; x < w; x += 2) {
+                int p1 = a.getPixel(x, y);
+                int p2 = b.getPixel(x, y);
+                sum += Math.abs(((p1 >> 16) & 0xFF) - ((p2 >> 16) & 0xFF));
+                sum += Math.abs(((p1 >> 8) & 0xFF) - ((p2 >> 8) & 0xFF));
+                sum += Math.abs((p1 & 0xFF) - (p2 & 0xFF));
+                count += 3;
+            }
+        }
+        return count == 0 ? 0 : (sum / (double) count) / 255.0;
+    }
+
+    private void pushPhoto(File jpg, String cam, String reason) {
+        SharedPreferences p = getSharedPreferences("ayar", Context.MODE_PRIVATE);
+        String topic = p.getString("ntfy_topic", "");
+        if (topic == null || topic.trim().isEmpty()) return;
+        String server = p.getString("ntfy_server", "https://ntfy.sh");
+        try {
+            Ntfy n = new Ntfy(server, topic);
+            String when = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
+            String r = n.sendPhoto(jpg, cam + " hareket", cam + " | " + reason + " | " + when, 4);
+            log("ntfy " + cam + ": " + r);
+        } catch (Throwable t) {
+            log("ntfy hata: " + t);
+        }
+    }
+
+    private void log(String s) {        try {
             File dir = Store.sub(this, "park");
             File f = new File(dir, "log.txt");
             if (f.length() > 256 * 1024) f.delete();

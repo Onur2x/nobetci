@@ -198,6 +198,7 @@ $('#save').onclick = () => {
   $('#topic').value = t;
   localStorage.setItem('topic', t);
   allItems = []; selectedCam = null;
+  sinceSec = Math.floor(Date.now()/1000) - 3600;
   FEED.innerHTML = '';
   renderRadar();
   poll();
@@ -358,22 +359,29 @@ function statTick(){
 }
 setInterval(() => { statTick(); }, 10000);
 
+let sinceSec = Math.floor(Date.now()/1000) - 3600;
+
 async function poll(){
   const t = topic();
   if(!t){ return; }
   try{
     DOT.classList.add('on');
-    const url = server() + '/' + t + '/json?poll=1&since=all';
+    const url = server() + '/' + t + '/json?poll=1&since=' + sinceSec;
     const res = await fetch(url, {cache:'no-store'});
     const text = await res.text();
-    const items = [];
+    let newest = sinceSec;
     for(const line of text.trim().split('\n')){
       if(!line) continue;
       let o; try{ o = JSON.parse(line); }catch(e){ continue; }
-      if(o.event === 'message') items.push(o);
+      if(o.event !== 'message') continue;
+      if(!o.id) continue;
+      if(allItems.some(x => x.id === o.id)) continue;
+      allItems.push(o);
+      if((o.time||0) > newest) newest = o.time;
     }
-    items.sort((a,b)=> (b.time||0)-(a.time||0));
-    allItems = items;
+    sinceSec = newest;
+    allItems.sort((a,b)=> (b.time||0)-(a.time||0));
+    if(allItems.length > 400) allItems = allItems.slice(0, 400);
     renderRadar();
     renderStatus();
     renderFeed();
@@ -386,7 +394,7 @@ async function poll(){
 
 function schedule(){
   if(timer) clearTimeout(timer);
-  timer = setTimeout(poll, 10000);
+  timer = setTimeout(poll, 20000);
 }
 
 function p2(n){ return String(n).padStart(2,'0'); }

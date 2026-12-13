@@ -220,20 +220,20 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Kapanmayi onlemek icin erisilebilirlik koruma servisini acmaya yonlendirir. */
+    /** Kapanmayi onlemek icin erisilebilirlik koruma servisini acar. */
     private void askProtectionIfNeeded() {
         try {
-            boolean on = false;
-            if (Build.VERSION.SDK_INT >= 24) {
-                try {
-                    android.content.ContentResolver cr = getContentResolver();
-                    String s = android.provider.Settings.Secure.getString(cr,
-                            android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-                    on = s != null && s.contains(getPackageName() + "/" + KeepAccessibility.class.getName());
-                } catch (Throwable ignored) {
-                }
+            if (Protection.isEnabled(this)) {
+                setStatus("Koruma aktif.");
+                return;
             }
-            if (on) return;
+            // 1) Kod ile acmayi dene (WRITE_SECURE_SETTINGS ile)
+            boolean ok = Protection.enable(this);
+            if (ok) {
+                setStatus("Koruma otomatik acildi.");
+                return;
+            }
+            // 2) Olmadiysa ayarlara yonlendir (ilk acilista bir kez)
             if (!prefs.getBoolean("koruma_soruldu", false)) {
                 prefs.edit().putBoolean("koruma_soruldu", true).apply();
                 showProtectionDialog();
@@ -246,9 +246,10 @@ public class MainActivity extends Activity {
         try {
             new android.app.AlertDialog.Builder(this)
                     .setTitle("Koruma gerekli")
-                    .setMessage("Uygulamanin ARAÇ KAPALIYKEN kapanmamasi icin " +
-                            "\"Erişilebilirlik\" servisini acmalisin.\n\n" +
-                            "Ac: Ayarlar > Erişilebilirlik > Nobetci koruma.")
+                    .setMessage("Uygulamanin ARAÇ KAPALIYKEN kapanmamasi icin "
+                            + "\"Erişilebilirlik\" servisini acmalisin.\n\n"
+                            + "Ayarlar > Erişilebilirlik > Nobetci koruma.\n"
+                            + "Menu gorunmuyorsa 'Ayarlari ac' dene; olmazsa bu adimi atla.")
                     .setPositiveButton("Ayarlari ac", (d, w) -> {
                         try {
                             startActivity(new android.content.Intent(
@@ -262,7 +263,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void doUpdate() {        setStatus("Guncelleme kontrol ediliyor...");
+    private void doUpdate() {
+        setStatus("Guncelleme kontrol ediliyor...");
         Updater.checkAndInstall(this, s -> runOnUiThread(() -> setStatus(s)));
     }
 
@@ -606,6 +608,9 @@ public class MainActivity extends Activity {
         Button updateBtn = new Button(this);
         updateBtn.setText("Guncelle");
         updateBtn.setTextSize(10f);
+        Button korumaBtn = new Button(this);
+        korumaBtn.setText(Protection.isEnabled(this) ? "Koruma: ACIK" : "Koruma: kapali");
+        korumaBtn.setTextSize(10f);
         bar.addView(start);
         bar.addView(stop);
         bar.addView(sentryBtn);
@@ -614,6 +619,7 @@ public class MainActivity extends Activity {
         bar.addView(parkBtn);
         bar.addView(diskBtn);
         bar.addView(updateBtn);
+        bar.addView(korumaBtn);
 
         statusBar = new TextView(this);
         statusBar.setTextSize(11f);
@@ -683,6 +689,20 @@ public class MainActivity extends Activity {
         parkBtn.setOnClickListener(v -> togglePark());
         diskBtn.setOnClickListener(v -> diskTest());
         updateBtn.setOnClickListener(v -> doUpdate());
+        korumaBtn.setOnClickListener(v -> {
+            boolean ok = Protection.enable(this);
+            korumaBtn.setText(Protection.isEnabled(this) ? "Koruma: ACIK" : "Koruma: kapali");
+            if (ok) {
+                setStatus("Koruma acildi (erisilebilirlik).");
+            } else {
+                setStatus("Koruma acilamadi. Ayarlar > Erisilebilirlik'ten acmayi dene.");
+                try {
+                    startActivity(new android.content.Intent(
+                            android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                } catch (Throwable ignored) {
+                }
+            }
+        });
         updateBtn.setOnLongClickListener(v -> {
             String r = Updater.openInstaller(this, Updater.downloadedApk(this));
             setStatus("APK kur: " + r);

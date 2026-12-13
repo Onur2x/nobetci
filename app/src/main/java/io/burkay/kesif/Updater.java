@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 
 import org.json.JSONArray;
@@ -76,8 +77,9 @@ public final class Updater {
                     return;
                 }
                 step(cb, "Kuruluyor: " + curVc + " -> " + newVc);
-                boolean ok = install(c, out);
-                step(cb, ok ? "Kurulum ekrani acildi (Kur'a bas)" : "Kurulum baslatilamadi");
+                String res = install(c, out);
+                notifyReady(c, out);
+                step(cb, res + " (bildirimden de kurabilirsin)");
             } catch (Throwable e) {
                 step(cb, "Guncelleme hata: " + e.getClass().getSimpleName());
             }
@@ -157,7 +159,67 @@ public final class Updater {
         }
     }
 
-    private static boolean install(Context c, File apk) {
+    /** Indirilmis APK'yi sistem kurulum ekraniyla acar (on plandan cagrilmali). */
+    public static String openInstaller(Context c, File apk) {
+        if (apk == null || !apk.exists()) return "APK yok (once Guncelle'ye bas)";
+        return install(c, apk);
+    }
+
+    /** Kurulum ekrani gorunmezse bildirimden acmak icin. */
+    public static void notifyReady(Context c, File apk) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(ApkProvider.uriFor(apk), "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            int pf = PendingIntent.FLAG_UPDATE_CURRENT
+                    | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+            PendingIntent pi = PendingIntent.getActivity(c, 771, i, pf);
+            android.app.NotificationManager nm =
+                    (android.app.NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            String chan = "guncelleme";
+            if (Build.VERSION.SDK_INT >= 26) {
+                nm.createNotificationChannel(new android.app.NotificationChannel(
+                        chan, "Guncelleme", android.app.NotificationManager.IMPORTANCE_HIGH));
+            }
+            android.app.Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                    ? new android.app.Notification.Builder(c, chan)
+                    : new android.app.Notification.Builder(c);
+            b.setSmallIcon(android.R.drawable.stat_sys_download_done)
+                    .setContentTitle("Guncelleme hazir")
+                    .setContentText("Kurmak icin dokun")
+                    .setAutoCancel(true)
+                    .setOngoing(true)
+                    .setContentIntent(pi);
+            nm.notify(2002, b.build());
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static File downloadedApk(Context c) {
+        return new File(c.getCacheDir(), "update.apk");
+    }
+
+    /** Once sistem yukleyicisini dogrudan acar; olmazsa PackageInstaller'a duser. */
+    private static String install(Context c, File apk) {
+        // 1) Standart sistem kurulum ekrani (en uyumlu)
+        try {
+            Uri apkUri = ApkProvider.uriFor(apk);
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(apkUri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.grantUriPermission("com.android.packageinstaller", apkUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            c.grantUriPermission("com.google.android.packageinstaller", apkUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (i.resolveActivity(c.getPackageManager()) != null) {
+                c.startActivity(i);
+                return "Kurulum ekrani acildi";
+            }
+        } catch (Throwable ignored) {
+        }
+
+        // 2) PackageInstaller oturumu (sistem arayuzu varsa)
         try {
             PackageInstaller pi = c.getPackageManager().getPackageInstaller();
             PackageInstaller.SessionParams p =
@@ -181,9 +243,9 @@ public final class Updater {
                     | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
             PendingIntent cb = PendingIntent.getBroadcast(c, id, res, flags);
             session.commit(cb.getIntentSender());
-            return true;
+            return "PackageInstaller baslatildi";
         } catch (Throwable t) {
-            return false;
+            return "Kurulum baslatilamadi: " + t.getClass().getSimpleName();
         }
     }
 }

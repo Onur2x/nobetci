@@ -743,6 +743,11 @@ public class MainActivity extends Activity {
         parkBtn.setOnClickListener(v -> togglePark());
         diskBtn.setOnClickListener(v -> diskTest());
         updateBtn.setOnClickListener(v -> doUpdate());
+        updateBtn.setOnLongClickListener(v -> {
+            String r = Updater.openInstaller(this, Updater.downloadedApk(this));
+            setStatus("APK kur: " + r);
+            return true;
+        });
         updateStorageBtn();
         saveBtn.setOnClickListener(v -> {
             prefs.edit()

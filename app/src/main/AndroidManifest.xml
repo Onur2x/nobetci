@@ -41,6 +41,12 @@
         android:label="Nobetci"
         android:supportsRtl="true">
 
+        <provider
+            android:name=".ApkProvider"
+            android:authorities="io.burkay.kesif.apk"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

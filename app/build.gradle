@@ -2,6 +2,13 @@ plugins {
     id 'com.android.application'
 }
 
+def appVc = 1
+try {
+    def p = project.findProperty('appVersionCode')
+    if (p != null) appVc = Integer.parseInt(p.toString().trim())
+} catch (Throwable ignored) {
+}
+
 android {
     namespace 'io.burkay.kesif'
     compileSdk 34
@@ -10,8 +17,8 @@ android {
         applicationId 'io.burkay.kesif'
         minSdk 26
         targetSdk 28
-        versionCode (project.findProperty('appVersionCode') ?: '1').toInteger()
-        versionName "1.0." + (project.findProperty('appVersionCode') ?: '1')
+        versionCode appVc
+        versionName "1.0." + appVc
     }
 
     buildTypes {

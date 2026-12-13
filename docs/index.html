@@ -194,6 +194,7 @@
     </div>
     <div class="recbar" style="margin-top:8px">
       <button id="setupBtn" class="ghost" style="flex:1;background:var(--accent);color:#04160d">Kurulum / Koruma aç</button>
+      <button id="adbBtn" class="ghost" style="flex:1;background:var(--card2);color:var(--text)">ADB kurulum</button>
     </div>
     <div class="hint" id="recHint">“Kayıt al” seçili kameranın kaydını araçta başlatır.</div>
     <pre id="diagBox" style="display:none;white-space:pre-wrap;font-size:11px;
@@ -377,6 +378,20 @@ $('#updBtn').onclick = async () => {
     setTimeout(() => poll(), 3000);
   }catch(err){
     $('#recHint').textContent = 'Güncelleme komutu gönderilemedi: ' + err.message;
+  }finally{
+    setTimeout(() => { btn.disabled = false; }, 4000);
+  }
+};
+
+$('#adbBtn').onclick = async () => {
+  const btn = $('#adbBtn');
+  btn.disabled = true;
+  try{
+    await sendCmd({cmd:'adb'});
+    $('#recHint').textContent = 'ADB kurulum denendi, sonuç geliyor…';
+    diagWaitUntil = Date.now() + 25000;
+  }catch(err){
+    $('#recHint').textContent = 'Gönderilemedi: ' + err.message;
   }finally{
     setTimeout(() => { btn.disabled = false; }, 4000);
   }

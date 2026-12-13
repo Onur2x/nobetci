@@ -159,16 +159,18 @@ public final class ControlLoop {
             c.sendBroadcast(i);
         } else if ("update".equals(cmd)) {
             Updater.checkAndInstall(c, null);
-        } else if ("setup".equals(cmd)) {
-            // Telefondan tek dokunusla: erisilebilirlik/koruma + ADB tespiti
-            boolean wasOn = Protection.isEnabled(c);
-            boolean nowOn = wasOn || Protection.enable(c);
-            boolean adb = Protection.localAdbOpen();
-            final String res = "koruma=" + (nowOn ? "ACIK" : "kapali")
-                    + (wasOn ? " (zaten acikti)" : "")
-                    + " | adb5555=" + (adb ? "ACIK" : "kapali")
-                    + (nowOn ? "" : " | Ayarlar>Erisilebilirlik>Nobetci koruma ac")
-                    + " | " + Vehicle.probe(c);
+        } else if ("setup".equals(cmd) || "adb".equals(cmd)) {
+            // ADB yardimcisi: erisilebilirlik + izleyici + tani
+            final String res;
+            String adbSetup = AdbHelper.setup(c);
+            if (adbSetup.startsWith("ADB yok")) {
+                // ADB yoksa yine de yerel yolları dene
+                boolean local = Protection.isEnabled(c) || Protection.enable(c);
+                res = adbSetup + " | yerel koruma=" + (local ? "ACIK" : "kapali")
+                        + " | " + Vehicle.probe(c);
+            } else {
+                res = adbSetup + " | " + Vehicle.probe(c);
+            }
             new Thread(() -> {
                 try {
                     Ntfy.sendRaw(server(c), topic(c), "KURULUM", res);

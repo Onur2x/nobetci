@@ -610,6 +610,9 @@ public class MainActivity extends Activity {
         Button korumaBtn = new Button(this);
         korumaBtn.setText(Protection.isEnabled(this) ? "Koruma: ACIK" : "Koruma: kapali");
         korumaBtn.setTextSize(10f);
+        Button adbBtn = new Button(this);
+        adbBtn.setText("ADB yardimci");
+        adbBtn.setTextSize(10f);
         bar.addView(start);
         bar.addView(stop);
         bar.addView(sentryBtn);
@@ -619,6 +622,7 @@ public class MainActivity extends Activity {
         bar.addView(diskBtn);
         bar.addView(updateBtn);
         bar.addView(korumaBtn);
+        bar.addView(adbBtn);
 
         statusBar = new TextView(this);
         statusBar.setTextSize(11f);
@@ -688,6 +692,13 @@ public class MainActivity extends Activity {
         parkBtn.setOnClickListener(v -> togglePark());
         diskBtn.setOnClickListener(v -> diskTest());
         updateBtn.setOnClickListener(v -> doUpdate());
+        adbBtn.setOnClickListener(v -> new Thread(() -> {
+            String r = AdbHelper.setup(this);
+            runOnUiThread(() -> {
+                korumaBtn.setText(Protection.isEnabled(this) ? "Koruma: ACIK" : "Koruma: kapali");
+                setStatus("ADB: " + r);
+            });
+        }).start());
         korumaBtn.setOnClickListener(v -> {
             boolean ok = Protection.enable(this);
             korumaBtn.setText(Protection.isEnabled(this) ? "Koruma: ACIK" : "Koruma: kapali");

@@ -77,9 +77,23 @@ public final class Updater {
                     return;
                 }
                 step(cb, "Kuruluyor: " + curVc + " -> " + newVc);
+                // 0) En iyi yol: yerel ADB ile SESSIZ kurulum (Yoldas yardimcisi yontemi)
+                String adbRes = null;
+                try {
+                    if (AdbHelper.conn(c) != null) {
+                        step(cb, "ADB ile sessiz kurulum deneniyor...");
+                        adbRes = AdbHelper.installApk(c, out);
+                    }
+                } catch (Throwable ignored) {
+                }
+                if (adbRes != null && adbRes.contains("basarili")) {
+                    step(cb, adbRes);
+                    return;
+                }
                 String res = install(c, out);
                 notifyReady(c, out);
-                step(cb, res + " (bildirimden de kurabilirsin)");
+                step(cb, res + " (bildirimden de kurabilirsin)"
+                        + (adbRes != null ? " | adb: " + adbRes : ""));
             } catch (Throwable e) {
                 step(cb, "Guncelleme hata: " + e.getClass().getSimpleName());
             }

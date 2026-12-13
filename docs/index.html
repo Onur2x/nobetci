@@ -120,6 +120,9 @@
 <header>
   <h1><span id="dot" class="dot"></span> Burkay Nobetci</h1>
   <div class="row">
+    <input id="srv" placeholder="sunucu (https://ntfy.sh)" autocapitalize="off" style="flex:0 0 38%" />
+  </div>
+  <div class="row">
     <input id="topic" placeholder="ntfy konu adi (aractakiyle ayni)" autocapitalize="off" />
     <button id="save">Kaydet</button>
     <button id="refresh" class="ghost">↻</button>
@@ -194,14 +197,22 @@ let timer = null;
 let allItems = [];
 let selectedCam = null;
 
-function server(){ return 'https://ntfy.sh'; }
+function server(){
+  let s = localStorage.getItem('server') || 'https://ntfy.sh';
+  s = s.trim();
+  if(!s.startsWith('http')) s = 'https://' + s;
+  while(s.endsWith('/')) s = s.slice(0,-1);
+  return s;
+}
 function topic(){ return localStorage.getItem('topic') || ''; }
 
 $('#topic').value = topic();
+$('#srv').value = localStorage.getItem('server') || 'https://ntfy.sh';
 $('#save').onclick = () => {
   const t = $('#topic').value.trim().replace(/[^A-Za-z0-9_-]/g,'');
   $('#topic').value = t;
   localStorage.setItem('topic', t);
+  localStorage.setItem('server', $('#srv').value.trim() || 'https://ntfy.sh');
   allItems = []; selectedCam = null;
   sinceSec = Math.floor(Date.now()/1000) - 3600;
   FEED.innerHTML = '';
@@ -388,59 +399,90 @@ $('#diagBtn').onclick = async () => {
 
 let diagWaitUntil = 0;
 
-/* panel açıkken dakikada 1 durum isteği (ntfy kota dostu) */let lastStat = 0;
+function addItem(o){
+  if(!o || o.event !== 'message' || !o.id) return;
+  if(allItems.some(x => x.id === o.id)) return;
+  allItems.push(o);
+  if(o.title === 'TANI' && o.message){
+    const box = $('#diagBox');
+    if(box){ box.style.display='block'; box.textContent = o.message; }
+    diagWaitUntil = 0;
+  }
+  allItems.sort((a,b)=> (b.time||0)-(a.time||0));
+  if(allItems.length > 400) allItems = allItems.slice(0, 400);
+  renderRadar(); renderStatus(); renderFeed();
+}
+
+function handleLine(line){
+  if(!line) return;
+  let o; try{ o = JSON.parse(line); }catch(e){ return; }
+  if(o.event !== 'message') return;
+  addItem(o);
+}
+
+let sinceSec = Math.floor(Date.now()/1000) - 3600;
+let streaming = false;
+
+/* Tek uzun omurlu akis: ntfy hiz limitine takilmaz. */
+async function startStream(){
+  const t = topic();
+  if(!t){ DOT.classList.remove('on'); return; }
+  try{
+    const ctl = new AbortController();
+    const url = server() + '/' + t + '/json?since=' + sinceSec;
+    const res = await fetch(url, {cache:'no-store', signal: ctl.signal});
+    if(res.status === 429){
+      DOT.classList.remove('on');
+      setTimeout(startStream, 180000); // 3 dk bekle
+      return;
+    }
+    if(!res.ok || !res.body){ throw new Error('HTTP ' + res.status); }
+    DOT.classList.add('on');
+    streaming = true;
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    while(true){
+      const {done, value} = await reader.read();
+      if(done) break;
+      buf += dec.decode(value, {stream:true});
+      let idx;
+      while((idx = buf.indexOf('\n')) >= 0){
+        const line = buf.slice(0, idx).trim();
+        buf = buf.slice(idx + 1);
+        if(!line) continue;
+        handleLine(line);
+        try{ const o=JSON.parse(line); if(o.time && o.time>sinceSec) sinceSec=o.time; }catch(e){}
+      }
+    }
+  }catch(err){
+    streaming = false;
+    DOT.classList.remove('on');
+    setTimeout(startStream, 15000);
+    return;
+  }
+  streaming = false;
+  DOT.classList.remove('on');
+  setTimeout(startStream, 5000);
+}
+
+/* Durum istegi: 5 dakikada 1 (kota dostu) */
+let lastStat = 0;
 function statTick(){
   const t = topic();
   if(!t) return;
   const now = Date.now();
-  if(now - lastStat > 55000){
+  if(now - lastStat > 300000){
     lastStat = now;
     sendCmd({cmd:'stat'}).catch(()=>{});
   }
 }
-setInterval(() => { statTick(); }, 10000);
+setInterval(() => { statTick(); }, 30000);
 
-let sinceSec = Math.floor(Date.now()/1000) - 3600;
-
+/* Elle yenile: stream'i yeniden baslat + durum iste */
 async function poll(){
-  const t = topic();
-  if(!t){ return; }
-  try{
-    DOT.classList.add('on');
-    const url = server() + '/' + t + '/json?poll=1&since=' + sinceSec;
-    const res = await fetch(url, {cache:'no-store'});
-    const text = await res.text();
-    let newest = sinceSec;
-    for(const line of text.trim().split('\n')){
-      if(!line) continue;
-      let o; try{ o = JSON.parse(line); }catch(e){ continue; }
-      if(o.event !== 'message') continue;
-      if(!o.id) continue;
-      if(allItems.some(x => x.id === o.id)) continue;
-      allItems.push(o);
-      if(o.title === 'TANI' && o.message){
-        const box = $('#diagBox');
-        if(box){ box.style.display='block'; box.textContent = o.message; }
-        diagWaitUntil = 0;
-      }
-      if((o.time||0) > newest) newest = o.time;
-    }
-    sinceSec = newest;
-    allItems.sort((a,b)=> (b.time||0)-(a.time||0));
-    if(allItems.length > 400) allItems = allItems.slice(0, 400);
-    renderRadar();
-    renderStatus();
-    renderFeed();
-    schedule();
-  }catch(err){
-    DOT.classList.remove('on');
-    schedule();
-  }
-}
-
-function schedule(){
-  if(timer) clearTimeout(timer);
-  timer = setTimeout(poll, 20000);
+  sendCmd({cmd:'stat'}).catch(()=>{});
+  if(!streaming) startStream();
 }
 
 function p2(n){ return String(n).padStart(2,'0'); }
@@ -522,7 +564,7 @@ function renderFeed(){
 function esc(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
 if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').catch(()=>{}); }
-poll();
+startStream();
 </script>
 </body>
 </html>

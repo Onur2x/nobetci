@@ -160,4 +160,45 @@ public final class Ntfy {
             if (c != null) c.disconnect();
         }
     }
+
+    /** Uzun omurlu SSE benzeri ndjson akisi. Her satiri satirTuketici'ye verir.
+     *  Donus: 0=normal bitti, 429=hiz limiti, digerleri hata. */
+    public static int stream(String server, String topic, long sinceSec, LineConsumer h) {
+        if (topic == null || topic.trim().isEmpty()) return -1;
+        String srv = norm(server);
+        HttpURLConnection c = null;
+        try {
+            String url = srv + "/" + topic + "/json?since=" + sinceSec;
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setRequestMethod("GET");
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(0); // akis: sinirsiz
+            c.setRequestProperty("Accept", "application/x-ndjson");
+            int code = c.getResponseCode();
+            if (code == 429) return 429;
+            if (code != 200) return code;
+            InputStream is = c.getInputStream();
+            java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(is, StandardCharsets.UTF_8));
+            String line;
+            while ((line = r.readLine()) != null) {
+                if (line.trim().isEmpty()) continue;
+                try {
+                    h.onLine(line);
+                } catch (Throwable ignored) {
+                }
+            }
+            return 0;
+        } catch (Throwable t) {
+            String m = String.valueOf(t);
+            if (m.contains("429")) return 429;
+            return -1;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    public interface LineConsumer {
+        void onLine(String line);
+    }
 }

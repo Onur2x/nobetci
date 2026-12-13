@@ -36,6 +36,7 @@ public final class AdbClient {
     private OutputStream out;
     private String status = "kapali";
     private int nextLocal = 1;
+    private boolean pubkeySent = false;
 
     public String status() {
         return status;
@@ -47,21 +48,26 @@ public final class AdbClient {
 
     /** 127.0.0.1:5555'e baglan ve el sikis. */
     public synchronized boolean connect(AdbKey key, int timeoutMs) {
+        return connect(key, 5555, timeoutMs);
+    }
+
+    /** Belirtilen porttaki yerel adbd'ye baglan. */
+    public synchronized boolean connect(AdbKey key, int port, int timeoutMs) {
         close();
         try {
             sock = new Socket();
-            sock.connect(new InetSocketAddress("127.0.0.1", 5555), timeoutMs);
+            sock.connect(new InetSocketAddress("127.0.0.1", port), timeoutMs);
             sock.setSoTimeout(timeoutMs);
             in = sock.getInputStream();
             out = sock.getOutputStream();
 
-            send(A_CNXN, 0x01000001, MAXDATA, ("host::features=shell_v2,cmd,stat_v2\0")
-                    .getBytes(StandardCharsets.UTF_8));
+            // Feature BEYAN ETME: klasik shell: protokolu kullaniyoruz.
+            send(A_CNXN, 0x01000001, MAXDATA, "host::\0".getBytes(StandardCharsets.UTF_8));
 
             while (true) {
                 Packet p = read();
                 if (p == null) {
-                    status = "yanit yok";
+                    status = pubkeySent ? "onay bekleniyor (aracta izin ver)" : "yanit yok";
                     close();
                     return false;
                 }
@@ -77,12 +83,25 @@ public final class AdbClient {
                             return false;
                         }
                         byte[] sig = key.sign(p.data);
-                        if (sig != null) {
+                        if (sig != null && !pubkeySent) {
                             send(A_AUTH, AUTH_SIGNATURE, 0, sig);
                             continue;
                         }
-                        send(A_AUTH, AUTH_PUBKEY, 0, key.publicKeyPayload());
-                        continue;
+                        // Anahtar taninmadi -> public key gonder, kullanici onaylasin
+                        if (!pubkeySent) {
+                            send(A_AUTH, AUTH_PUBKEY, 0, key.publicKeyPayload());
+                            pubkeySent = true;
+                            status = "onay bekleniyor (aracta izin ver)";
+                            try {
+                                sock.setSoTimeout(120000); // onay icin 2 dk bekle
+                            } catch (Throwable ignored) {
+                            }
+                            continue;
+                        }
+                        // pubkey gonderdik, hala token geliyorsa onay verilmedi
+                        status = "onay verilmedi (aracta 'Her zaman izin ver')";
+                        close();
+                        return false;
                     }
                     status = "izin bekleniyor (aracta onayla)";
                     close();
@@ -96,7 +115,7 @@ public final class AdbClient {
                 // diger paketleri yoksay
             }
         } catch (java.net.SocketTimeoutException te) {
-            status = "zaman asimi";
+            status = pubkeySent ? "onay bekleniyor (aracta izin ver)" : "zaman asimi";
             close();
             return false;
         } catch (Throwable t) {

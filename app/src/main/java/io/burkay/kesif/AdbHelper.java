@@ -33,10 +33,74 @@ public final class AdbHelper {
     public static synchronized AdbClient conn(Context c) {
         if (client != null && client.connected()) return client;
         AdbKey key = AdbKey.get(c);
-        AdbClient cl = new AdbClient();
-        if (!cl.connect(key, 4000)) return null;
-        client = cl;
-        return cl;
+        if (key == null) return null;
+        // 1) adbd'nin gercekten dinledigi portu bul (en guvenilir)
+        for (int p : listeningPorts()) {
+            AdbClient cl = new AdbClient();
+            if (cl.connect(key, p, 4000)) {
+                client = cl;
+                return cl;
+            }
+            lastAdbStatus = cl.status();
+            cl.close();
+        }
+        // 2) Bilinen yaygin adb portlarini dene
+        for (int p : new int[]{5555, 5556, 5557, 5558, 5038}) {
+            AdbClient cl = new AdbClient();
+            if (cl.connect(key, p, 2500)) {
+                client = cl;
+                return cl;
+            }
+            lastAdbStatus = cl.status();
+            cl.close();
+        }
+        return null;
+    }
+
+    private static volatile String lastAdbStatus = "baglanti yok";
+
+    public static String lastStatus() {
+        return lastAdbStatus;
+    }
+
+    /**
+     * /proc/net/tcp{,6}'den 127.0.0.1 uzerinde LISTEN eden portlari okur.
+     * adbd genelde bunlardan birinde olur.
+     */
+    private static java.util.List<Integer> listeningPorts() {
+        java.util.List<Integer> out = new java.util.ArrayList<>();
+        for (String path : new String[]{"/proc/net/tcp", "/proc/net/tcp6"}) {
+            try {
+                java.io.BufferedReader r = new java.io.BufferedReader(
+                        new java.io.FileReader(path));
+                String line;
+                boolean header = true;
+                while ((line = r.readLine()) != null) {
+                    if (header) {
+                        header = false;
+                        continue;
+                    }
+                    String[] f = line.trim().split("\\s+");
+                    if (f.length < 4) continue;
+                    // f[1] = local hex addr:port, f[3] = state (0A = LISTEN)
+                    if (!"0A".equalsIgnoreCase(f[3])) continue;
+                    String[] ap = f[1].split(":");
+                    if (ap.length != 2) continue;
+                    String addr = ap[0];
+                    boolean loopback = addr.equals("0100007F")
+                            || addr.equals("00000000000000000000000001000000");
+                    if (!loopback) continue;
+                    try {
+                        int port = Integer.parseInt(ap[1], 16);
+                        if (port > 1024 && !out.contains(port)) out.add(port);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                r.close();
+            } catch (Throwable ignored) {
+            }
+        }
+        return out;
     }
 
     public static synchronized String status(Context c) {
@@ -167,15 +231,19 @@ public final class AdbHelper {
     public static String setup(Context c) {
         AdbClient cl = conn(c);
         if (cl == null) {
-            return "ADB yok. Araçta TestTools > Wireless adb debug ac, "
-                    + "USB debug ac, onay penceresinde 'Her zaman izin ver'.";
+            StringBuilder lp = new StringBuilder();
+            java.util.List<Integer> ports = listeningPorts();
+            for (int p : ports) lp.append(p).append(' ');
+            return "ADB baglanti YOK (" + lastAdbStatus + ")"
+                    + " | dinlenen portlar: " + (lp.length() == 0 ? "yok" : lp.toString().trim())
+                    + " | TestTools'ta Wireless adb debug acik + aracta 'Her zaman izin ver'";
         }
         boolean acc = enableAccessibility(c);
-        // pil optimizasyonu muafiyeti (varsa)
         cl.shell("dumpsys deviceidle whitelist +" + PKG, T);
         startWatcher(c);
-        String adbState = cl.status();
-        return "ADB=" + adbState + " erisilebilirlik=" + (acc ? "ACIK" : "kapali")
+        String ver = cl.shellLine("getprop ro.build.version.sdk", T);
+        return "ADB=BAGLI (sdk=" + (ver == null ? "?" : ver) + ")"
+                + " erisilebilirlik=" + (acc ? "ACIK" : "kapali")
                 + " izleyici=ACIK";
     }
 

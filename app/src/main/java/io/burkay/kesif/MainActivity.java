@@ -399,6 +399,8 @@ public class MainActivity extends Activity {
                 String cmd = c.optString("cmd", "");
                 if ("stat".equals(cmd)) {
                     sendStatusNow();
+                } else if ("diag".equals(cmd)) {
+                    sendDiagNow();
                 } else if ("update".equals(cmd)) {
                     runOnUiThread(() -> {
                         setStatus("Uzaktan guncelleme komutu alindi.");
@@ -439,6 +441,25 @@ public class MainActivity extends Activity {
             if (normCam(AVM_NAMES[map[i] - 1]).equals(c)) return i;
         }
         return -1;
+    }
+
+    /** Telefondaki Tani paneli icin log + dosya ozeti gonderir. */
+    private void sendDiagNow() {
+        final String topic = ntfyTopic();
+        if (topic.isEmpty()) return;
+        new Thread(() -> {
+            try {
+                StringBuilder sb = new StringBuilder();
+                sb.append("sentry=").append(sentryOn ? "ACIK" : "kapali")
+                        .append(" park=").append(prefs.getBoolean(SentinelService.PREF_AUTO, false) ? "ACIK" : "kapali")
+                        .append(" yer=").append(Store.describe(this)).append('\n');
+                sb.append("--- dosyalar ---\n").append(listPark()).append('\n');
+                sb.append("--- log (son) ---\n").append(tailParkLog());
+                String body = sb.length() > 3500 ? sb.substring(sb.length() - 3500) : sb.toString();
+                Ntfy.sendRaw(ntfyServer(), topic, "TANI", body);
+            } catch (Throwable ignored) {
+            }
+        }).start();
     }
 
     private void sendStatusNow() {

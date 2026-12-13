@@ -170,7 +170,8 @@
       <button id="recBtn">Kayıt al</button>
     </div>
     <div class="recbar" style="margin-top:8px">
-      <button id="updBtn" class="ghost" style="flex:1;background:var(--card2);color:var(--text)">Uygulamayı güncelle</button>
+      <button id="fotoBtn" class="ghost" style="flex:1;background:var(--card2);color:var(--text)">Foto al</button>
+      <button id="updBtn" class="ghost" style="flex:1;background:var(--card2);color:var(--text)">Güncelle</button>
       <button id="diagBtn" class="ghost" style="flex:1;background:var(--card2);color:var(--text)">Tanı / Log</button>
     </div>
     <div class="hint" id="recHint">“Kayıt al” seçili kameranın kaydını araçta başlatır.</div>
@@ -349,6 +350,21 @@ $('#updBtn').onclick = async () => {
     $('#recHint').textContent = 'Güncelleme komutu gönderilemedi: ' + err.message;
   }finally{
     setTimeout(() => { btn.disabled = false; }, 4000);
+  }
+};
+
+$('#fotoBtn').onclick = async () => {
+  const cam = $('#recCam').value;
+  const btn = $('#fotoBtn');
+  btn.disabled = true;
+  try{
+    await sendCmd({cmd:'foto', cam});
+    $('#recHint').textContent = 'Foto istendi: ' + cam + ' (birkaç saniye içinde gelir)';
+    setTimeout(() => poll(), 4000);
+  }catch(err){
+    $('#recHint').textContent = 'Foto isteği gönderilemedi: ' + err.message;
+  }finally{
+    setTimeout(() => { btn.disabled = false; }, 3000);
   }
 };
 

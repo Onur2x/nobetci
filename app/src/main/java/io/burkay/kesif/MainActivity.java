@@ -401,6 +401,24 @@ public class MainActivity extends Activity {
                     sendStatusNow();
                 } else if ("diag".equals(cmd)) {
                     sendDiagNow();
+                } else if ("foto".equals(cmd)) {
+                    final String cam = c.get("cam") == null ? "On" : c.optString("cam", "On");
+                    boolean park = prefs.getBoolean(SentinelService.PREF_AUTO, false);
+                    if (park) {
+                        SentinelService.requestFoto(cam);
+                        setStatus("Foto istendi: " + cam + " (park nobeti)");
+                    } else {
+                        new Thread(() -> {
+                            File j = grabToFile(cam);
+                            if (j != null) {
+                                Ntfy n = new Ntfy(ntfyServer(), ntfyTopic());
+                                String r = n.sendPhoto(j, cam + " foto", "anlik foto", 3);
+                                setStatus("Foto: " + r);
+                            } else {
+                                setStatus("Foto alinamadi");
+                            }
+                        }).start();
+                    }
                 } else if ("update".equals(cmd)) {
                     runOnUiThread(() -> {
                         setStatus("Uzaktan guncelleme komutu alindi.");
@@ -450,6 +468,9 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 StringBuilder sb = new StringBuilder();
+                long up = (System.currentTimeMillis() - startMs) / 1000;
+                sb.append("ust=").append(up / 60).append("dk ")
+                        .append("kam=").append(liveCount()).append("/4 ");
                 sb.append("sentry=").append(sentryOn ? "ACIK" : "kapali")
                         .append(" park=").append(prefs.getBoolean(SentinelService.PREF_AUTO, false) ? "ACIK" : "kapali")
                         .append(" yer=").append(Store.describe(this)).append('\n');
@@ -460,6 +481,23 @@ public class MainActivity extends Activity {
             } catch (Throwable ignored) {
             }
         }).start();
+    }
+
+    private File grabToFile(String cam) {
+        int t = tileForCam(cam);
+        if (t < 0) t = 0;
+        Bitmap b = grab(t);
+        if (b == null) return null;
+        try {
+            File f = new File(Store.sub(this, "foto"),
+                    "anlik_" + cam + "_" + System.currentTimeMillis() + ".jpg");
+            FileOutputStream fos = new FileOutputStream(f);
+            b.compress(Bitmap.CompressFormat.JPEG, 85, fos);
+            fos.close();
+            return f;
+        } catch (Throwable e) {
+            return null;
+        }
     }
 
     private void sendStatusNow() {

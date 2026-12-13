@@ -40,6 +40,13 @@ public class SentinelService extends Service {
     private PowerManager.WakeLock lock;
     private final Bitmap[] prevSnap = new Bitmap[4];
     private volatile long lastPushMs = 0;
+    private volatile long lastBeatMs = 0;
+    private static volatile String fotoIstek = null;
+
+    /** Telefondan anlik foto istegi (kanal adi: Arka/Sol/Sag/On). */
+    public static void requestFoto(String cam) {
+        fotoIstek = cam == null ? "On" : cam;
+    }
 
     public static void start(Context c) {
         try {
@@ -136,6 +143,10 @@ public class SentinelService extends Service {
                     } catch (Throwable t) {
                         log("kanal " + ch + " hata: " + t);
                     }
+                    try {
+                        Thread.sleep(250); // kanallari kademeli bagla (bir kanal ac kalmasin)
+                    } catch (InterruptedException ignored) {
+                    }
                 }
                 if (bound) {
                     boolean p = Cam.avm().startPreview();
@@ -158,10 +169,34 @@ public class SentinelService extends Service {
                             }
                         }
                     }
+                    // 5 dakikada bir canli kanit: bir kamerayi telefona gonder
+                    long nowBeat = System.currentTimeMillis();
+                    if (nowBeat - lastBeatMs > 300000 && recs[3] != null) {
+                        lastBeatMs = nowBeat;
+                        File bjf = new File(dir, "canli_" + stamp + ".jpg");
+                        if (recs[3].snapshot(bjf, 2500)) {
+                            log("canli " + (bjf.length() / 1024) + "KB");
+                            pushPhoto(bjf, cams[3], "canli");
+                        }
+                    }
                 }
                 while (running && (System.currentTimeMillis() - segStart) < SEG_MS) {
                     try {
                         Mcu.ensureAwake(this);
+                        String istek = fotoIstek;
+                        if (istek != null) {
+                            fotoIstek = null;
+                            int tch = -1;
+                            for (int i = 0; i < cams.length; i++) if (cams[i].equals(istek)) tch = i;
+                            if (tch >= 0 && recs[tch] != null) {
+                                File jf = new File(dir, "istek_" + cams[tch] + "_"
+                                        + System.currentTimeMillis() + ".jpg");
+                                if (recs[tch].snapshot(jf, 2500)) {
+                                    log("istek foto " + cams[tch] + " " + (jf.length() / 1024) + "KB");
+                                    pushPhoto(jf, cams[tch], "istek");
+                                }
+                            }
+                        }
                         Thread.sleep(400);
                     } catch (InterruptedException e) {
                         break;

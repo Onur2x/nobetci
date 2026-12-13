@@ -9,12 +9,14 @@ import java.util.Map;
 /**
  * BYD yerel SDK'sindan arac verisi (batarya %, 12V aku, menzil, sarj) okur.
  * Desen: android.hardware.bydauto.<cihaz>.<Sinif>Device.getInstance(ctx) + getXxx().
+ * getInstance, BydPermissionContext ile cagrilir (izin gecirme).
  * Hicbiri yoksa sessizce -1/0 doner.
  */
 public final class Vehicle {
 
     private static final Map<String, Object> CACHE = new HashMap<>();
     private static final Map<String, Method> METHODS = new HashMap<>();
+    private static Context permCtx = null;
 
     private Vehicle() {
     }
@@ -25,7 +27,6 @@ public final class Vehicle {
         return new String[]{
                 "android.hardware.bydauto." + dev + ".BYDAuto" + cap + "Device",
                 "android.hardware.bydauto." + dev + ".BydAuto" + cap + "Device",
-                "android.hardware.bydauto." + dev + ".BYDAuto" + cap.toUpperCase() + "Device",
                 "android.hardware.bydauto." + dev + "." + cap + "Device",
         };
     }
@@ -37,12 +38,13 @@ public final class Vehicle {
 
     private static synchronized Object device(Context c, String dev) {
         if (CACHE.containsKey(dev)) return CACHE.get(dev);
+        if (permCtx == null) permCtx = new BydPermissionContext(c.getApplicationContext());
         Object found = null;
         for (String cls : classCandidates(dev)) {
             try {
                 Class<?> k = Class.forName(cls);
                 Method gi = k.getMethod("getInstance", Context.class);
-                Object o = gi.invoke(null, c.getApplicationContext());
+                Object o = gi.invoke(null, permCtx);
                 if (o != null) {
                     found = o;
                     break;
@@ -77,7 +79,7 @@ public final class Vehicle {
         long v = readInt(c, "statistic", "getElecPercentageValue");
         if (v == Long.MIN_VALUE) v = readInt(c, "energy", "getElecPercentageValue");
         if (v == Long.MIN_VALUE) return -1;
-        if (v > 100 && v <= 1000) return (int) (v / 10); // 0.1% birimiyse
+        if (v > 100 && v <= 1000) return (int) (v / 10);
         return (int) Math.max(0, Math.min(100, v));
     }
 
@@ -86,8 +88,8 @@ public final class Vehicle {
         long v = readInt(c, "ota", "getBatteryPowerVoltage");
         if (v == Long.MIN_VALUE) v = readInt(c, "power", "getBatteryPowerVoltage");
         if (v == Long.MIN_VALUE) return -1;
-        if (v > 1000) return v / 1000.0;   // mV
-        if (v > 100) return v / 10.0;      // 0.1V
+        if (v > 1000) return v / 1000.0;
+        if (v > 100) return v / 10.0;
         return v;
     }
 
@@ -106,8 +108,19 @@ public final class Vehicle {
         return (int) v;
     }
 
+    /** Hangi cihaz siniflari var (tani icin). */
+    public static String probe(Context c) {
+        StringBuilder sb = new StringBuilder();
+        for (String dev : new String[]{"statistic", "energy", "ota", "power", "charging", "ac", "bodywork"}) {
+            Object o = device(c, dev);
+            sb.append(dev).append('=').append(o != null ? "var" : "yok").append(' ');
+        }
+        return sb.toString().trim();
+    }
+
     public static void clearCache() {
         CACHE.clear();
         METHODS.clear();
+        permCtx = null;
     }
 }

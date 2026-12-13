@@ -50,4 +50,53 @@ public final class Protection {
             return false;
         }
     }
+
+    /**
+     * Erisilebilirlik ayar ekranini birden cok yoldan acmayi dener.
+     * BYD'de menu gizli olabildigi icin farkli paket/aktivite adlari denenir.
+     * @return acilabildiyse true
+     */
+    public static boolean openAccessibilitySettings(Context c) {
+        String[][] targets = {
+                {"com.android.settings", "com.android.settings.Settings$AccessibilitySettingsActivity"},
+                {"com.android.settings", "com.android.settings.accessibility.AccessibilitySettings"},
+                {"com.android.car.settings", "com.android.car.settings.accessibility.AccessibilitySettingsActivity"},
+                {"com.byd.systemsettings", "com.byd.systemsettings.accessibility.AccessibilityActivity"},
+                {"com.byd.systemsettings", "com.byd.systemsettings.Settings$AccessibilitySettingsActivity"},
+                {"com.byd.carsettings", "com.byd.carsettings.accessibility.AccessibilityActivity"},
+                {"com.ts.appservice.settings", "com.ts.appservice.settings.Settings$AccessibilitySettingsActivity"},
+        };
+        for (String[] t : targets) {
+            try {
+                android.content.Intent i = new android.content.Intent();
+                i.setComponent(new ComponentName(t[0], t[1]));
+                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (c.getPackageManager().resolveActivity(i, 0) != null) {
+                    c.startActivity(i);
+                    return true;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        try {
+            android.content.Intent i = new android.content.Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (c.getPackageManager().resolveActivity(i, 0) != null) {
+                c.startActivity(i);
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    /** Cihazda yerel ADB portu (5555) dinleniyor mu? (tani icin) */
+    public static boolean localAdbOpen() {
+        try (java.net.Socket s = new java.net.Socket()) {
+            s.connect(new java.net.InetSocketAddress("127.0.0.1", 5555), 700);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
 }

@@ -64,6 +64,7 @@ public final class Status {
                         .getBoolean(SentinelService.PREF_AUTO, false) ? "ACIK" : "kapali")
                 .append(" avm=").append(Cam.avm().isOpen())
                 .append(" koruma=").append(Protection.isEnabled(c) ? "ACIK" : "kapali")
+                .append(" adb5555=").append(Protection.localAdbOpen() ? "ACIK" : "kapali")
                 .append(" yer=").append(Store.describe(c)).append('\n');
         sb.append("byd: ").append(Vehicle.probe(c))
                 .append(" | soc=").append(Vehicle.soc(c))

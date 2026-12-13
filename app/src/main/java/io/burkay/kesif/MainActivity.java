@@ -695,12 +695,11 @@ public class MainActivity extends Activity {
             if (ok) {
                 setStatus("Koruma acildi (erisilebilirlik).");
             } else {
-                setStatus("Koruma acilamadi. Ayarlar > Erisilebilirlik'ten acmayi dene.");
-                try {
-                    startActivity(new android.content.Intent(
-                            android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
-                } catch (Throwable ignored) {
-                }
+                boolean opened = Protection.openAccessibilitySettings(this);
+                setStatus(opened
+                        ? "Erisilebilirlik ekrani acildi: 'Nobetci koruma'yi ac."
+                        : "Erisilebilirlik ekrani bulunamadi (menude gizli). ADB: " +
+                          (Protection.localAdbOpen() ? "ACIK (otomatik denenebilir)" : "kapali"));
             }
         });
         updateBtn.setOnLongClickListener(v -> {

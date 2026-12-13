@@ -42,6 +42,7 @@ public class SentinelService extends Service {
     private volatile long lastPushMs = 0;
     private volatile long lastBeatMs = 0;
     private static volatile String fotoIstek = null;
+    private android.content.BroadcastReceiver cmdRx;
 
     /** Telefondan anlik foto istegi (kanal adi: Arka/Sol/Sag/On). */
     public static void requestFoto(String cam) {
@@ -72,6 +73,28 @@ public class SentinelService extends Service {
             lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "burkay:park");
             lock.setReferenceCounted(false);
             lock.acquire();
+        } catch (Throwable ignored) {
+        }
+        // Telefondan foto/rec komutlari (park nobeti aktifken)
+        cmdRx = new android.content.BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent i) {
+                if (ControlLoop.CMD_FOTO.equals(i.getAction())) {
+                    requestFoto(i.getStringExtra("cam"));
+                } else if (ControlLoop.CMD_REC.equals(i.getAction())) {
+                    requestFoto("On"); // park modunda rec = anlik foto+video yerine foto
+                }
+            }
+        };
+        try {
+            android.content.IntentFilter f = new android.content.IntentFilter();
+            f.addAction(ControlLoop.CMD_FOTO);
+            f.addAction(ControlLoop.CMD_REC);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(cmdRx, f, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(cmdRx, f);
+            }
         } catch (Throwable ignored) {
         }
     }
@@ -152,6 +175,8 @@ public class SentinelService extends Service {
                 if (bound) {
                     boolean p = Cam.avm().startPreview();
                     log("startPreview=" + p);
+                    AppState.sentryOn = true;
+                    AppState.liveCams = 4;
                     try {
                         Thread.sleep(1800);
                     } catch (InterruptedException ignored) {
@@ -369,6 +394,10 @@ public class SentinelService extends Service {
         }
         try {
             if (lock != null && lock.isHeld()) lock.release();
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (cmdRx != null) unregisterReceiver(cmdRx);
         } catch (Throwable ignored) {
         }
         super.onDestroy();

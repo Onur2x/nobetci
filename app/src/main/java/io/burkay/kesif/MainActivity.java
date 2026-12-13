@@ -117,6 +117,7 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             if (started) checkLiveness();
+            AppState.liveCams = liveCount();
             ui.postDelayed(this, 4000);
         }
     };
@@ -161,8 +162,20 @@ public class MainActivity extends Activity {
         createChannel();
         startKeepAlive();
         startMs = System.currentTimeMillis();
+        AppState.resetStart();
         lastCmdSince = startMs / 1000;
-        startNetLoop();
+        ControlLoop.start(this);
+        try {
+            android.content.IntentFilter f = new android.content.IntentFilter();
+            f.addAction(ControlLoop.CMD_FOTO);
+            f.addAction(ControlLoop.CMD_REC);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(cmdReceiver, f, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(cmdReceiver, f);
+            }
+        } catch (Throwable ignored) {
+        }
         ui.postDelayed(watchdog, 4000);
         ui.postDelayed(trimTask, 5000);
 
@@ -358,92 +371,34 @@ public class MainActivity extends Activity {
         return prefs.getString("ntfy_topic", "");
     }
 
-    private void startNetLoop() {
-        Thread t = new Thread(this::netLoop, "nobetci-net");
-        t.setDaemon(true);
-        t.start();
-    }
-
-    /** Telefondan gelen komutlari yoklar; durum istegine yanit verir. */
-    private void netLoop() {
-        while (netLoopRun) {
-            try {
-                String topic = ntfyTopic();
-                if (!topic.isEmpty()) {
-                    long nowSec = System.currentTimeMillis() / 1000;
-                    String raw = Ntfy.pollRaw(ntfyServer(), topic + "-c", lastCmdSince);
-                    if (raw != null && !raw.isEmpty()) handleCommands(raw);
-                    lastCmdSince = nowSec;
-                }
-            } catch (Throwable ignored) {
-            }
-            try {
-                Thread.sleep(15000);
-            } catch (InterruptedException e) {
-                break;
-            }
-        }
-    }
-
-    private void handleCommands(String raw) {
-        for (String line : raw.split("\n")) {
-            if (line.trim().isEmpty()) continue;
-            try {
-                JSONObject o = new JSONObject(line);
-                if (!"message".equals(o.optString("event"))) continue;
-                String id = o.optString("id", "");
-                if (!id.isEmpty() && id.equals(lastCmdId)) continue;
-                String msg = o.optString("message", "");
-                if (msg.trim().isEmpty()) continue;
-                JSONObject c = new JSONObject(msg);
-                String cmd = c.optString("cmd", "");
-                if ("stat".equals(cmd)) {
-                    sendStatusNow();
-                } else if ("diag".equals(cmd)) {
-                    sendDiagNow();
-                } else if ("foto".equals(cmd)) {
-                    final String cam = c.get("cam") == null ? "On" : c.optString("cam", "On");
-                    boolean park = prefs.getBoolean(SentinelService.PREF_AUTO, false);
-                    if (park) {
-                        SentinelService.requestFoto(cam);
-                        setStatus("Foto istendi: " + cam + " (park nobeti)");
-                    } else {
-                        new Thread(() -> {
-                            File j = grabToFile(cam);
-                            if (j != null) {
-                                Ntfy n = new Ntfy(ntfyServer(), ntfyTopic());
-                                String r = n.sendPhoto(j, cam + " foto", "anlik foto", 3);
-                                setStatus("Foto: " + r);
-                            } else {
-                                setStatus("Foto alinamadi");
-                            }
-                        }).start();
+    /** ControlLoop'tan gelen foto/rec komutlarini (uygulama gorunurklen) isler. */
+    private final android.content.BroadcastReceiver cmdReceiver =
+            new android.content.BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            String action = intent.getAction();
+            if (ControlLoop.CMD_FOTO.equals(action)) {
+                final String cam = intent.getStringExtra("cam");
+                if (!started || prefs.getBoolean(SentinelService.PREF_AUTO, false)) return;
+                new Thread(() -> {
+                    File j = grabToFile(cam == null ? "On" : cam);
+                    if (j != null) {
+                        Ntfy n = new Ntfy(ntfyServer(), ntfyTopic());
+                        String r = n.sendPhoto(j, cam + " foto", "anlik foto", 3);
+                        setStatus("Foto: " + r);
                     }
-                } else if ("update".equals(cmd)) {
-                    runOnUiThread(() -> {
-                        setStatus("Uzaktan guncelleme komutu alindi.");
-                        doUpdate();
-                    });
-                } else if ("rec".equals(cmd)) {
-                    final String cam = c.optString("cam", "");
-                    int sec = c.optInt("sec", 15);
-                    if (sec < 5) sec = 5;
-                    if (sec > 120) sec = 120;
-                    final int t = tileForCam(cam);
-                    final int s = sec;
-                    runOnUiThread(() -> {
-                        if (t < 0) {
-                            setStatus("Komut: bilinmeyen kamera (" + cam + ")");
-                        } else {
-                            startVideo(t, s);
-                        }
-                    });
-                }
-                lastCmdId = id;
-            } catch (Throwable ignored) {
+                }).start();
+            } else if (ControlLoop.CMD_REC.equals(action)) {
+                final String cam = intent.getStringExtra("cam");
+                final int sec = intent.getIntExtra("sec", 15);
+                if (prefs.getBoolean(SentinelService.PREF_AUTO, false)) return;
+                runOnUiThread(() -> {
+                    int t = tileForCam(cam == null ? "" : cam);
+                    if (t >= 0) startVideo(t, sec);
+                });
             }
         }
-    }
+    };
 
     private static String normCam(String s) {
         if (s == null) return "";
@@ -459,28 +414,6 @@ public class MainActivity extends Activity {
             if (normCam(AVM_NAMES[map[i] - 1]).equals(c)) return i;
         }
         return -1;
-    }
-
-    /** Telefondaki Tani paneli icin log + dosya ozeti gonderir. */
-    private void sendDiagNow() {
-        final String topic = ntfyTopic();
-        if (topic.isEmpty()) return;
-        new Thread(() -> {
-            try {
-                StringBuilder sb = new StringBuilder();
-                long up = (System.currentTimeMillis() - startMs) / 1000;
-                sb.append("ust=").append(up / 60).append("dk ")
-                        .append("kam=").append(liveCount()).append("/4 ");
-                sb.append("sentry=").append(sentryOn ? "ACIK" : "kapali")
-                        .append(" park=").append(prefs.getBoolean(SentinelService.PREF_AUTO, false) ? "ACIK" : "kapali")
-                        .append(" yer=").append(Store.describe(this)).append('\n');
-                sb.append("--- dosyalar ---\n").append(listPark()).append('\n');
-                sb.append("--- log (son) ---\n").append(tailParkLog());
-                String body = sb.length() > 3500 ? sb.substring(sb.length() - 3500) : sb.toString();
-                Ntfy.sendRaw(ntfyServer(), topic, "TANI", body);
-            } catch (Throwable ignored) {
-            }
-        }).start();
     }
 
     private File grabToFile(String cam) {
@@ -501,42 +434,7 @@ public class MainActivity extends Activity {
     }
 
     private void sendStatusNow() {
-        final String topic = ntfyTopic();
-        if (topic.isEmpty()) return;
-        new Thread(() -> {
-            try {
-                Ntfy.sendRaw(ntfyServer(), topic, "DURUM", buildStatusJson());
-            } catch (Throwable ignored) {
-            }
-        }).start();
-    }
-
-    private String buildStatusJson() {
-        try {
-            JSONObject o = new JSONObject();
-            o.put("t", "st");
-            o.put("up", (System.currentTimeMillis() - startMs) / 1000);
-            o.put("sentry", sentryOn);
-            o.put("rec", recording);
-            o.put("recCam", recCam);
-            o.put("started", started);
-            o.put("cams", liveCount());
-            o.put("wifi", wifiRssi());
-            o.put("wifiOn", wifiConnected());
-            o.put("net", netOnline());
-            o.put("used", Store.sizeOf(photoDir) + Store.sizeOf(videoDir));
-            o.put("loc", Store.describe(this).contains("[SD]") ? "SD" : "dahili");
-            o.put("soc", Vehicle.soc(this));
-            o.put("aux", Vehicle.auxVolt(this));
-            o.put("range", Vehicle.range(this));
-            o.put("chgmin", Vehicle.chargeRestMin(this));
-            o.put("mob", mobileRssi());
-            o.put("mobNet", mobileType());
-            o.put("ts", System.currentTimeMillis() / 1000);
-            return o.toString();
-        } catch (Throwable t) {
-            return "{\"t\":\"st\"}";
-        }
+        ControlLoop.sendStatus();
     }
 
     private int liveCount() {
@@ -897,6 +795,7 @@ public class MainActivity extends Activity {
 
     private void setSentry(boolean on, boolean persist) {
         sentryOn = on;
+        AppState.sentryOn = on;
         sentryBtn.setText(on ? "Nobetci: ACIK" : "Nobetci: KAPALI");
         if (persist) {
             prefs.edit().putBoolean("sentry_on", on).apply();
@@ -1027,6 +926,8 @@ public class MainActivity extends Activity {
         }
         recording = true;
         recCam = tile < 0 ? "4 kanal" : AVM_NAMES[map[tile] - 1];
+        AppState.recording = true;
+        AppState.recCam = recCam;
         sendStatusNow();
         new Thread(() -> recordLoop(tile, seconds)).start();
     }
@@ -1074,6 +975,8 @@ public class MainActivity extends Activity {
         }
         recording = false;
         recCam = "";
+        AppState.recording = false;
+        AppState.recCam = "";
         sendStatusNow();
         int deleted = Store.trim(photoDir, videoDir);
         setStatus("Video bitti. Kullanilan=" + Store.human(Store.sizeOf(photoDir) + Store.sizeOf(videoDir))
@@ -1129,22 +1032,27 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         visible = true;
+        AppState.activityVisible = true;
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         visible = false;
+        AppState.activityVisible = false;
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        netLoopRun = false;
         ui.removeCallbacks(sampleTask);
         ui.removeCallbacks(sentryStart);
         ui.removeCallbacks(watchdog);
         ui.removeCallbacks(trimTask);
+        try {
+            unregisterReceiver(cmdReceiver);
+        } catch (Throwable ignored) {
+        }
         // Kullanici acikca "Durdur" demediyse ya da park nobeti aciksa kamerayi kapatma.
         boolean parkActive = prefs.getBoolean(SentinelService.PREF_AUTO, false);
         if (explicitStop && !parkActive) {

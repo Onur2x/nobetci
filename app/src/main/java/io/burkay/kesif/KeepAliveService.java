@@ -42,6 +42,8 @@ public class KeepAliveService extends Service {
         }
         scheduleRestartJob();
         WatchdogReceiver.schedule(this);
+        // Telefonla iletisimi burada baslat: Activity kapansa da surer
+        ControlLoop.start(this);
     }
 
     private void scheduleRestartJob() {

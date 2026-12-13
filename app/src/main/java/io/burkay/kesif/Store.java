@@ -46,11 +46,18 @@ public final class Store {
         // Kullanici belirli bir yol sectiyse ve yazilabiliyorsa onu kullan.
         String custom = customPath(c);
         if (custom != null && !custom.isEmpty()) {
+            // Emule/dahili yollar gecersiz sayilir (eski secimlerden kalanlar)
+            boolean bad = custom.startsWith("/mnt/") || custom.contains("/emulated/")
+                    || custom.contains("/sdcard/") || custom.endsWith("/sdcard");
             File cf = new File(custom);
-            if (isUsable(cf)) {
+            if (!bad && isUsable(cf)) {
                 File root0 = new File(cf, "kayit");
                 ensureDir(root0);
                 return root0;
+            }
+            if (bad) {
+                setCustomPath(c, ""); // gecersiz eski secimi temizle
+                setStoragePref(c, -1);
             }
         }
         File primary = null;

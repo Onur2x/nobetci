@@ -68,6 +68,10 @@
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <receiver
+            android:name=".WatchdogReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".ServiceWatchdog"
             android:exported="true">
             <intent-filter>

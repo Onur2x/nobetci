@@ -15,6 +15,10 @@ public class ServiceWatchdog extends BroadcastReceiver {
 
     public static void restart(Context c) {
         try {
+            WatchdogReceiver.schedule(c);
+        } catch (Throwable ignored) {
+        }
+        try {
             KeepAliveService.start(c);
         } catch (Throwable ignored) {
         }

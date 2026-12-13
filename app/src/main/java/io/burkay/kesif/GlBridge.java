@@ -1,5 +1,6 @@
 package io.burkay.kesif;
 
+import android.graphics.Bitmap;
 import android.graphics.SurfaceTexture;
 import android.opengl.EGL14;
 import android.opengl.EGLConfig;
@@ -13,6 +14,8 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.view.Surface;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
@@ -31,6 +34,7 @@ public final class GlBridge {
     private EGLDisplay display;
     private EGLContext context;
     private EGLSurface window;
+    private EGLSurface pbuffer;
     private int program;
     private int texture;
     private SurfaceTexture input;
@@ -39,6 +43,8 @@ public final class GlBridge {
     private final Surface target;
     private volatile boolean enabled = false;
     private volatile boolean closed = false;
+    private volatile File snapFile = null;
+    private volatile boolean snapDone = false;
 
     private FloatBuffer vertexBuf;
     private final float[] transform = new float[16];
@@ -76,6 +82,12 @@ public final class GlBridge {
                         draw();
                         EGLExt.eglPresentationTimeANDROID(display, window, ts);
                         EGL14.eglSwapBuffers(display, window);
+                        File sf = snapFile;
+                        if (sf != null) {
+                            snapFile = null;
+                            writeJpeg(sf);
+                            snapDone = true;
+                        }
                     } catch (Throwable ignored) {
                     }
                 }, handler);
@@ -93,6 +105,53 @@ public final class GlBridge {
 
     public void enable() {
         enabled = true;
+    }
+
+    /** Bir sonraki karede JPEG yazar (ekransiz, ekran kapaliyken de calisir). */
+    public boolean snapshot(File out, long timeoutMs) {
+        if (!enabled || closed) return false;
+        snapFile = out;
+        snapDone = false;
+        long end = System.currentTimeMillis() + timeoutMs;
+        while (!snapDone && System.currentTimeMillis() < end && !closed) {
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                break;
+            }
+        }
+        return snapDone && out.exists() && out.length() > 0;
+    }
+
+    private void writeJpeg(File out) {
+        try {
+            EGL14.eglMakeCurrent(display, pbuffer, pbuffer, context);
+            draw();
+            int w = outW;
+            int h = outH;
+            ByteBuffer buf = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder());
+            GLES20.glReadPixels(0, 0, w, h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buf);
+            buf.rewind();
+            Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            // GL alt-sol kokenli -> satir ters cevir
+            ByteBuffer flipped = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder());
+            byte[] row = new byte[w * 4];
+            for (int y = h - 1; y >= 0; y--) {
+                buf.position(y * w * 4);
+                buf.get(row);
+                flipped.put(row);
+            }
+            flipped.rewind();
+            bmp.copyPixelsFromBuffer(flipped);
+            File parent = out.getParentFile();
+            if (parent != null && !parent.exists()) parent.mkdirs();
+            FileOutputStream fos = new FileOutputStream(out);
+            bmp.compress(Bitmap.CompressFormat.JPEG, 85, fos);
+            fos.close();
+            bmp.recycle();
+            EGL14.eglMakeCurrent(display, window, window, context);
+        } catch (Throwable ignored) {
+        }
     }
 
     private void initGl() {
@@ -116,6 +175,14 @@ public final class GlBridge {
         context = EGL14.eglCreateContext(display, cfg, EGL14.EGL_NO_CONTEXT, ctxAttr, 0);
         int[] surfAttr = {EGL14.EGL_NONE};
         window = EGL14.eglCreateWindowSurface(display, cfg, target, surfAttr, 0);
+
+        int[] pbAttr = {
+                EGL14.EGL_WIDTH, outW,
+                EGL14.EGL_HEIGHT, outH,
+                EGL14.EGL_NONE
+        };
+        pbuffer = EGL14.eglCreatePbufferSurface(display, cfg, pbAttr, 0);
+
         EGL14.eglMakeCurrent(display, window, window, context);
 
         texture = createExternalTexture();
@@ -190,6 +257,7 @@ public final class GlBridge {
                 }
                 try {
                     EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
+                    if (pbuffer != null) EGL14.eglDestroySurface(display, pbuffer);
                     if (window != null) EGL14.eglDestroySurface(display, window);
                     if (context != null) EGL14.eglDestroyContext(display, context);
                     EGL14.eglTerminate(display);

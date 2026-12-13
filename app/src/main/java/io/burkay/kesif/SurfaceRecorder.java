@@ -78,6 +78,11 @@ public final class SurfaceRecorder {
         }
     }
 
+    /** Ekransiz JPEG yakalama (gercek kare). */
+    public boolean snapshot(File out, long timeoutMs) {
+        return bridge != null && bridge.snapshot(out, timeoutMs);
+    }
+
     private void drainLoop() {
         try {
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();

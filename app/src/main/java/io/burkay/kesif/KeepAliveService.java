@@ -41,6 +41,7 @@ public class KeepAliveService extends Service {
         } catch (Throwable ignored) {
         }
         scheduleRestartJob();
+        WatchdogReceiver.schedule(this);
     }
 
     private void scheduleRestartJob() {

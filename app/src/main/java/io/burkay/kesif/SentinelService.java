@@ -69,6 +69,7 @@ public class SentinelService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         startForeground(8, buildNotification());
         getSharedPreferences("ayar", Context.MODE_PRIVATE).edit().putBoolean(PREF_AUTO, true).apply();
+        WatchdogReceiver.schedule(this);
         if (!running) {
             running = true;
             worker = new Thread(this::loop, "park-loop");
@@ -135,6 +136,18 @@ public class SentinelService extends Service {
                 if (bound) {
                     boolean p = Cam.avm().startPreview();
                     log("startPreview=" + p);
+                    try {
+                        Thread.sleep(1800);
+                    } catch (InterruptedException ignored) {
+                    }
+                    // Her kameradan gercek (ekransiz GL) JPEG al
+                    for (int ch = 1; ch <= cams.length; ch++) {
+                        if (recs[ch - 1] == null) continue;
+                        File jf = new File(dir, "park_" + cams[ch - 1] + "_" + stamp + ".jpg");
+                        boolean okj = recs[ch - 1].snapshot(jf, 2500);
+                        log("foto " + cams[ch - 1] + "=" + okj
+                                + (jf.exists() ? (" " + (jf.length() / 1024) + "KB") : ""));
+                    }
                 }
                 while (running && (System.currentTimeMillis() - segStart) < SEG_MS) {
                     try {

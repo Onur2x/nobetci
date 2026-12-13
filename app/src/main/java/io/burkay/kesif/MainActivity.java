@@ -165,6 +165,7 @@ public class MainActivity extends Activity {
         AppState.resetStart();
         lastCmdSince = startMs / 1000;
         ControlLoop.start(this);
+        askProtectionIfNeeded();
         try {
             android.content.IntentFilter f = new android.content.IntentFilter();
             f.addAction(ControlLoop.CMD_FOTO);
@@ -219,8 +220,49 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void doUpdate() {
-        setStatus("Guncelleme kontrol ediliyor...");
+    /** Kapanmayi onlemek icin erisilebilirlik koruma servisini acmaya yonlendirir. */
+    private void askProtectionIfNeeded() {
+        try {
+            boolean on = false;
+            if (Build.VERSION.SDK_INT >= 24) {
+                try {
+                    android.content.ContentResolver cr = getContentResolver();
+                    String s = android.provider.Settings.Secure.getString(cr,
+                            android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+                    on = s != null && s.contains(getPackageName() + "/" + KeepAccessibility.class.getName());
+                } catch (Throwable ignored) {
+                }
+            }
+            if (on) return;
+            if (!prefs.getBoolean("koruma_soruldu", false)) {
+                prefs.edit().putBoolean("koruma_soruldu", true).apply();
+                showProtectionDialog();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void showProtectionDialog() {
+        try {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Koruma gerekli")
+                    .setMessage("Uygulamanin ARAÇ KAPALIYKEN kapanmamasi icin " +
+                            "\"Erişilebilirlik\" servisini acmalisin.\n\n" +
+                            "Ac: Ayarlar > Erişilebilirlik > Nobetci koruma.")
+                    .setPositiveButton("Ayarlari ac", (d, w) -> {
+                        try {
+                            startActivity(new android.content.Intent(
+                                    android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                        } catch (Throwable ignored) {
+                        }
+                    })
+                    .setNegativeButton("Sonra", null)
+                    .show();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void doUpdate() {        setStatus("Guncelleme kontrol ediliyor...");
         Updater.checkAndInstall(this, s -> runOnUiThread(() -> setStatus(s)));
     }
 

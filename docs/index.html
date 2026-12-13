@@ -177,6 +177,21 @@
       <button id="updBtn" class="ghost" style="flex:1;background:var(--card2);color:var(--text)">Güncelle</button>
       <button id="diagBtn" class="ghost" style="flex:1;background:var(--card2);color:var(--text)">Tanı / Log</button>
     </div>
+    <div class="recbar" style="margin-top:8px">
+      <select id="clearWhat">
+        <option value="all">Her şey (log+resim+video)</option>
+        <option value="img">Sadece resimler</option>
+        <option value="vid">Sadece videolar</option>
+        <option value="log">Sadece log</option>
+      </select>
+      <select id="clearHours">
+        <option value="0">Hepsini sil</option>
+        <option value="24">Son 24 saati koru</option>
+        <option value="72">Son 3 günü koru</option>
+        <option value="168">Son 7 günü koru</option>
+      </select>
+      <button id="clearBtn" style="background:var(--danger);color:#fff">Temizle</button>
+    </div>
     <div class="hint" id="recHint">“Kayıt al” seçili kameranın kaydını araçta başlatır.</div>
     <pre id="diagBox" style="display:none;white-space:pre-wrap;font-size:11px;
       background:#0b1220;border:1px solid var(--line);border-radius:10px;
@@ -361,6 +376,24 @@ $('#updBtn').onclick = async () => {
     $('#recHint').textContent = 'Güncelleme komutu gönderilemedi: ' + err.message;
   }finally{
     setTimeout(() => { btn.disabled = false; }, 4000);
+  }
+};
+
+$('#clearBtn').onclick = async () => {
+  const what = $('#clearWhat').value;
+  const hours = parseInt($('#clearHours').value, 10) || 0;
+  const label = what === 'all' ? 'her şey' : (what === 'img' ? 'resimler' : (what === 'vid' ? 'videolar' : 'log'));
+  if(!confirm('Araçta ' + label + ' silinsin mi?' + (hours>0 ? (' (son ' + hours + ' saat korunacak)') : ''))) return;
+  const btn = $('#clearBtn');
+  btn.disabled = true;
+  try{
+    await sendCmd({cmd:'clear', what, hours});
+    $('#recHint').textContent = 'Temizleme gönderildi…';
+    setTimeout(() => poll(), 2500);
+  }catch(err){
+    $('#recHint').textContent = 'Temizleme gönderilemedi: ' + err.message;
+  }finally{
+    setTimeout(() => { btn.disabled = false; }, 3000);
   }
 };
 

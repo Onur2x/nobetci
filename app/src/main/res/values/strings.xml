@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nobetci</string>
+    <string name="koruma_aciklama">Nobetci uygulamasinin arac kapaliyken de calismasini saglar. Kayit ve uzaktan erisim icin gereklidir.</string>
+</resources>

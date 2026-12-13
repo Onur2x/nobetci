@@ -85,6 +85,14 @@ public final class ControlLoop {
         }
     }
 
+    private static String topic(Context c) {
+        return c.getSharedPreferences("ayar", Context.MODE_PRIVATE).getString("ntfy_topic", "");
+    }
+
+    private static String server(Context c) {
+        return c.getSharedPreferences("ayar", Context.MODE_PRIVATE).getString("ntfy_server", "https://ntfy.sh");
+    }
+
     private static void handleLine(String line) {
         Context c = ctx();
         if (c == null) return;
@@ -134,6 +142,16 @@ public final class ControlLoop {
             c.sendBroadcast(i);
         } else if ("update".equals(cmd)) {
             Updater.checkAndInstall(c, null);
+        } else if ("clear".equals(cmd)) {
+            String what = cj.optString("what", "all");
+            int hours = cj.optInt("hours", 0);
+            final String res = Cleaner.clear(c, what, hours);
+            new Thread(() -> {
+                try {
+                    Ntfy.sendRaw(server(c), topic(c), "TEMIZLENDI", res);
+                } catch (Throwable ignored) {
+                }
+            }).start();
         }
         lastCmdId = idNum;
     }

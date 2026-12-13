@@ -169,6 +169,9 @@
       </select>
       <button id="recBtn">Kayıt al</button>
     </div>
+    <div class="recbar" style="margin-top:8px">
+      <button id="updBtn" class="ghost" style="flex:1;background:var(--card2);color:var(--text)">Uygulamayı güncelle</button>
+    </div>
     <div class="hint" id="recHint">“Kayıt al” seçili kameranın kaydını araçta başlatır.</div>
   </section>
 
@@ -329,8 +332,21 @@ $('#recBtn').onclick = async () => {
   }
 };
 
-/* panel açıkken dakikada 1 durum isteği (ntfy kota dostu) */
-let lastStat = 0;
+$('#updBtn').onclick = async () => {
+  const btn = $('#updBtn');
+  btn.disabled = true;
+  try{
+    await sendCmd({cmd:'update'});
+    $('#recHint').textContent = 'Güncelleme komutu gönderildi. Araç yeni sürümü indirip kurulum ekranını açacak.';
+    setTimeout(() => poll(), 3000);
+  }catch(err){
+    $('#recHint').textContent = 'Güncelleme komutu gönderilemedi: ' + err.message;
+  }finally{
+    setTimeout(() => { btn.disabled = false; }, 4000);
+  }
+};
+
+/* panel açıkken dakikada 1 durum isteği (ntfy kota dostu) */let lastStat = 0;
 function statTick(){
   const t = topic();
   if(!t) return;

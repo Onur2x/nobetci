@@ -194,8 +194,12 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void togglePark() {
-        boolean auto = prefs.getBoolean(SentinelService.PREF_AUTO, false);
+    private void doUpdate() {
+        setStatus("Guncelleme kontrol ediliyor...");
+        Updater.checkAndInstall(this, s -> runOnUiThread(() -> setStatus(s)));
+    }
+
+    private void togglePark() {        boolean auto = prefs.getBoolean(SentinelService.PREF_AUTO, false);
         if (auto) {
             SentinelService.stop(this);
             prefs.edit().putBoolean(SentinelService.PREF_AUTO, false).apply();
@@ -383,6 +387,11 @@ public class MainActivity extends Activity {
                 String cmd = c.optString("cmd", "");
                 if ("stat".equals(cmd)) {
                     sendStatusNow();
+                } else if ("update".equals(cmd)) {
+                    runOnUiThread(() -> {
+                        setStatus("Uzaktan guncelleme komutu alindi.");
+                        doUpdate();
+                    });
                 } else if ("rec".equals(cmd)) {
                     final String cam = c.optString("cam", "");
                     int sec = c.optInt("sec", 15);
@@ -582,6 +591,9 @@ public class MainActivity extends Activity {
         diskBtn = new Button(this);
         diskBtn.setText("Disk testi");
         diskBtn.setTextSize(10f);
+        Button updateBtn = new Button(this);
+        updateBtn.setText("Guncelle");
+        updateBtn.setTextSize(10f);
         bar.addView(start);
         bar.addView(stop);
         bar.addView(sentryBtn);
@@ -589,6 +601,7 @@ public class MainActivity extends Activity {
         bar.addView(storageBtn);
         bar.addView(parkBtn);
         bar.addView(diskBtn);
+        bar.addView(updateBtn);
 
         statusBar = new TextView(this);
         statusBar.setTextSize(11f);
@@ -657,6 +670,7 @@ public class MainActivity extends Activity {
         storageBtn.setOnClickListener(v -> cycleStorage());
         parkBtn.setOnClickListener(v -> togglePark());
         diskBtn.setOnClickListener(v -> diskTest());
+        updateBtn.setOnClickListener(v -> doUpdate());
         updateStorageBtn();
         saveBtn.setOnClickListener(v -> {
             prefs.edit()

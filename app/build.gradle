@@ -10,8 +10,8 @@ android {
         applicationId 'io.burkay.kesif'
         minSdk 26
         targetSdk 28
-        versionCode 1
-        versionName "1.0"
+        versionCode (project.findProperty('appVersionCode') ?: '1').toInteger()
+        versionName "1.0." + (project.findProperty('appVersionCode') ?: '1')
     }
 
     buildTypes {

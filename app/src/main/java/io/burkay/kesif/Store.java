@@ -61,17 +61,24 @@ public final class Store {
                 File d = dirs[i];
                 if (d == null) continue;
                 if (i == 0) primary = d;
-                else if (secondary == null) secondary = d;
+                boolean rem = false;
+                try {
+                    rem = android.os.Environment.isExternalStorageRemovable(d);
+                } catch (Throwable ignored) {
+                }
+                if (rem && isUsable(d) && secondary == null) {
+                    secondary = d;
+                }
             }
         }
-        // getExternalFilesDirs ikinci birimi vermediyse gercek SD koku tara
+        // getExternalFilesDirs cikarilabilir birim vermediyse /storage altinda UUID'li birim ara
         if (secondary == null) secondary = scanRemovable(c);
 
         int pref = storagePref(c);
         File chosen;
         if (pref == 0) chosen = primary;
         else if (pref == 1) chosen = secondary;
-        else chosen = secondary; // auto: once cikarilabilir
+        else chosen = secondary != null ? secondary : primary;
 
         if (!isUsable(chosen)) {
             if (isUsable(secondary)) chosen = secondary;
@@ -79,6 +86,12 @@ public final class Store {
             else chosen = c.getFilesDir();
         }
         if (chosen == null) chosen = c.getFilesDir();
+
+        // Auto modda cikarilabilir kart bulunduysa yolunu sabitle (dahiliye kaymasin)
+        if (pref == -1 && secondary != null
+                && chosen.getAbsolutePath().equals(secondary.getAbsolutePath())) {
+            setCustomPath(c, secondary.getAbsolutePath());
+        }
 
         File root = new File(chosen, "kayit");
         ensureDir(root);
@@ -101,37 +114,26 @@ public final class Store {
         }
     }
 
-    /** /storage ve /mnt altindaki cikarilabilir birimlerde yazilabilir klasor arar. */
+    /** Sadece GERCEK cikarilabilir birimleri tarar: /storage/<UUID> (FAT/exFAT).
+     *  /mnt/sdcard gibi emule edilmis (dahili) yollar KABUL EDILMEZ. */
     public static File scanRemovable(Context c) {
         String pkg = c.getPackageName();
         List<File> vols = new ArrayList<>();
-        for (String r : new String[]{"/storage", "/mnt", "/mnt/media_rw"}) {
-            File root = new File(r);
-            File[] kids = root.listFiles();
-            if (kids == null) continue;
+        File root = new File("/storage");
+        File[] kids = root.listFiles();
+        if (kids != null) {
             for (File k : kids) {
-                if (k != null && k.isDirectory()) vols.add(k);
+                if (k == null || !k.isDirectory()) continue;
+                String n = k.getName();
+                // yalnizca UUID bicimli gercek kart birimleri (ör. 06C6-CADC)
+                if (!n.matches("^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$")) continue;
+                vols.add(k);
             }
         }
-        for (String s : new String[]{"/storage/sdcard1", "/storage/sdcard2", "/mnt/sdcard",
-                "/mnt/extsd", "/mnt/external_sd", "/mnt/extSdCard", "/mnt/usb",
-                "/storage/usb0", "/storage/usb1", "/storage/usbotg"}) {
-            File f = new File(s);
-            if (f.isDirectory()) vols.add(f);
-        }
-
         for (File vol : vols) {
-            if (vol == null) continue;
-            String name = vol.getName();
-            if (name.equals("emulated") || name.equals("self") || name.equals("sdcard0")
-                    || name.equals("enc_emulated") || name.equals("runtime")) continue;
-            String ap = vol.getAbsolutePath();
-            if (!looksRemovable(name) && !ap.startsWith("/mnt/")) continue;
-
             File files = new File(new File(new File(vol, "Android"), "data"), pkg);
             files = new File(files, "files");
             if (isUsable(files)) return files;
-
             File direct = new File(vol, "NobetciKesif");
             if (isUsable(direct)) return direct;
         }
@@ -186,16 +188,13 @@ public final class Store {
             }
         }
         String pkg = c.getPackageName();
-        for (String r : new String[]{"/storage", "/mnt", "/mnt/media_rw"}) {
-            File root = new File(r);
-            File[] kids = root.listFiles();
-            if (kids == null) continue;
-            for (File k : kids) {
-                if (k == null) continue;
+        File sroot = new File("/storage");
+        File[] skids = sroot.listFiles();
+        if (skids != null) {
+            for (File k : skids) {
+                if (k == null || !k.isDirectory()) continue;
                 String name = k.getName();
-                if (name.equals("emulated") || name.equals("self") || name.equals("sdcard0")
-                        || name.equals("runtime")) continue;
-                if (!looksRemovable(name) && !k.getAbsolutePath().startsWith("/mnt/")) continue;
+                if (!name.matches("^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$")) continue;
                 File files = new File(new File(new File(k, "Android"), "data"), pkg);
                 files = new File(files, "files");
                 String path = isUsable(files) ? files.getAbsolutePath()
@@ -206,7 +205,7 @@ public final class Store {
                     free = " (" + human(k.getUsableSpace()) + " bos)";
                 } catch (Throwable ignored) {
                 }
-                out.add(new String[]{name + free, path});
+                out.add(new String[]{"SD " + name + free, path});
             }
         }
         return out;

@@ -35,6 +35,11 @@ public final class SurfaceRecorder {
     private volatile boolean stopFlag = false;
     private Thread drain;
     private long lastPts = 0;
+    private volatile long frameCount = 0;
+
+    public long frames() {
+        return frameCount;
+    }
 
     public SurfaceRecorder(File file, int width, int height, int fps, int bitrate) {
         this.file = file;
@@ -108,6 +113,7 @@ public final class SurfaceRecorder {
                         }
                         lastPts = info.presentationTimeUs;
                         muxer.writeSampleData(track, ob, info);
+                        frameCount++;
                     }
                     codec.releaseOutputBuffer(out, false);
                     if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;

@@ -123,6 +123,7 @@ public class SentinelService extends Service {
                 String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date(segStart));
                 SurfaceRecorder[] recs = new SurfaceRecorder[cams.length];
                 boolean bound = false;
+                long lastRepair = System.currentTimeMillis();
                 for (int ch = 1; ch <= cams.length; ch++) {
                     try {
                         File f = new File(dir, "park_" + cams[ch - 1] + "_" + stamp + ".mp4");
@@ -196,6 +197,33 @@ public class SentinelService extends Service {
                                     pushPhoto(jf, cams[tch], "istek");
                                 }
                             }
+                        }
+                        // Segment ortasinda kare almayan kanali yeniden bagla
+                        if (System.currentTimeMillis() - lastRepair > 12000) {
+                            lastRepair = System.currentTimeMillis();
+                            boolean repaired = false;
+                            for (int i = 0; i < cams.length; i++) {
+                                if (recs[i] == null) continue;
+                                if (recs[i].frames() >= 3) continue;
+                                log("kanal " + (i + 1) + " bos, yeniden baglaniyor");
+                                try {
+                                    File f2 = new File(dir, "park_" + cams[i] + "_" + stamp + "_r.mp4");
+                                    recs[i].stop();
+                                    File f = new File(dir, "park_" + cams[i] + "_" + stamp + ".mp4");
+                                    if (f.exists() && f.length() < 64 * 1024) f.delete();
+                                    SurfaceRecorder r = new SurfaceRecorder(f2, W, H, FPS, BITRATE);
+                                    SurfaceTexture st = r.start();
+                                    if (st != null && Cam.avm().addTexture(st, i + 1)) {
+                                        recs[i] = r;
+                                        repaired = true;
+                                    } else {
+                                        r.stop();
+                                        recs[i] = null;
+                                    }
+                                } catch (Throwable ignored) {
+                                }
+                            }
+                            if (repaired) Cam.avm().startPreview();
                         }
                         Thread.sleep(400);
                     } catch (InterruptedException e) {

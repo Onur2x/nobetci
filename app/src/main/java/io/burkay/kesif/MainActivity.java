@@ -376,9 +376,7 @@ public class MainActivity extends Activity {
     }
 
     private void updateStorageBtn() {
-        int p = Store.storagePref(this);
-        String t = p == -1 ? "Yer: auto" : (p == 0 ? "Yer: dahili" : "Yer: SD");
-        if (storageBtn != null) storageBtn.setText(t);
+        if (storageBtn != null) storageBtn.setText(Store.shortLabel(this));
     }
 
     private void cycleStorage() {
@@ -396,6 +394,7 @@ public class MainActivity extends Activity {
                     } else {
                         String path = cands.get(which - 1)[1];
                         Store.setCustomPath(this, path);
+                        Store.setStoragePref(this, path.contains("/storage/") ? 1 : 0);
                     }
                     refreshDirs();
                     updateStorageBtn();

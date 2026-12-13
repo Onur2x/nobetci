@@ -204,17 +204,40 @@ public final class Updater {
         // 1) Standart sistem kurulum ekrani (en uyumlu)
         try {
             Uri apkUri = ApkProvider.uriFor(apk);
+            // APK'yi acabilen TUM paketlere okuma izni ver (vendor installer dahil)
+            Intent probe = new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(apkUri, "application/vnd.android.package-archive");
+            try {
+                java.util.List<android.content.pm.ResolveInfo> list =
+                        c.getPackageManager().queryIntentActivities(probe, 0);
+                for (android.content.pm.ResolveInfo ri : list) {
+                    try {
+                        c.grantUriPermission(ri.activityInfo.packageName, apkUri,
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
             Intent i = new Intent(Intent.ACTION_VIEW);
             i.setDataAndType(apkUri, "application/vnd.android.package-archive");
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                     | Intent.FLAG_ACTIVITY_NEW_TASK);
-            c.grantUriPermission("com.android.packageinstaller", apkUri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            c.grantUriPermission("com.google.android.packageinstaller", apkUri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
             if (i.resolveActivity(c.getPackageManager()) != null) {
                 c.startActivity(i);
                 return "Kurulum ekrani acildi";
+            }
+            // ACTION_INSTALL_PACKAGE (eski ama bazi vendor ROM'larda tek calisan)
+            try {
+                Intent i2 = new Intent(Intent.ACTION_INSTALL_PACKAGE);
+                i2.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                i2.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (i2.resolveActivity(c.getPackageManager()) != null) {
+                    c.startActivity(i2);
+                    return "Kurulum ekrani acildi (install_package)";
+                }
+            } catch (Throwable ignored) {
             }
         } catch (Throwable ignored) {
         }

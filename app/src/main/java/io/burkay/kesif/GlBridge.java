@@ -47,6 +47,7 @@ public final class GlBridge {
     private volatile boolean snapDone = false;
 
     private FloatBuffer vertexBuf;
+    private FloatBuffer texBuf;
     private final float[] transform = new float[16];
     private int aPos, aTex, uTransform;
     private long prevNs = 0;
@@ -195,6 +196,12 @@ public final class GlBridge {
         vertexBuf = ByteBuffer.allocateDirect(quad.length * 4)
                 .order(ByteOrder.nativeOrder()).asFloatBuffer();
         vertexBuf.put(quad).position(0);
+
+        // Dokudan ornekleme icin 0..1 koordinatlari (vertex ile AYNI OLAMAZ)
+        float[] tex = {0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f};
+        texBuf = ByteBuffer.allocateDirect(tex.length * 4)
+                .order(ByteOrder.nativeOrder()).asFloatBuffer();
+        texBuf.put(tex).position(0);
     }
 
     private int createExternalTexture() {
@@ -239,8 +246,8 @@ public final class GlBridge {
         vertexBuf.position(0);
         GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 0, vertexBuf);
         GLES20.glEnableVertexAttribArray(aTex);
-        vertexBuf.position(0);
-        GLES20.glVertexAttribPointer(aTex, 2, GLES20.GL_FLOAT, false, 0, vertexBuf);
+        texBuf.position(0);
+        GLES20.glVertexAttribPointer(aTex, 2, GLES20.GL_FLOAT, false, 0, texBuf);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
         GLES20.glDisableVertexAttribArray(aPos);
         GLES20.glDisableVertexAttribArray(aTex);

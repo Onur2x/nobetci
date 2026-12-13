@@ -220,9 +220,22 @@ public final class Store {
 
     public static String describe(Context c) {
         File base = chooseBase(c);
-        int p = storagePref(c);
-        String kind = p == -1 ? "auto" : (p == 0 ? "dahili" : "SD");
-        return base.getAbsolutePath() + " [" + kind + "]";
+        String p = base.getAbsolutePath();
+        boolean sd = p.matches(".*/storage/[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}/.*");
+        String kind = sd ? "SD" : "dahili";
+        String custom = customPath(c);
+        if (custom != null && !custom.isEmpty() && !sd) kind = "ozel";
+        return p + " [" + kind + "]";
+    }
+
+    /** Buton icin kisa etiket: "Yer: SD 06C6-CADC" gibi. */
+    public static String shortLabel(Context c) {
+        File base = chooseBase(c);
+        String p = base.getAbsolutePath();
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("/storage/([0-9A-Fa-f]{4}-[0-9A-Fa-f]{4})").matcher(p);
+        if (m.find()) return "Yer: SD " + m.group(1);
+        return "Yer: dahili";
     }
 
     public static long sizeOf(File dir) {

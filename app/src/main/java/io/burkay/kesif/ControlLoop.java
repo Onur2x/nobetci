@@ -20,6 +20,7 @@ public final class ControlLoop {
     private static volatile long lastCmdId = 0;
     private static volatile long sinceSec = System.currentTimeMillis() / 1000;
     private static volatile Context app;
+    private static volatile long lastBeat = 0;
 
     private ControlLoop() {
     }
@@ -37,6 +38,22 @@ public final class ControlLoop {
         t.setDaemon(true);
         t.start();
         Log.d("ControlLoop", "stream started");
+        // Baslangicta bir durum gonder, sonra periyodik heartbeat
+        sendStatus();
+        Thread hb = new Thread(ControlLoop::heartbeat, "control-hb");
+        hb.setDaemon(true);
+        hb.start();
+    }
+
+    /** 10 dakikada bir durum yayinlar (telefon 'bagli' gorsun). */
+    private static void heartbeat() {
+        while (true) {
+            sleep(600000);
+            try {
+                sendStatus();
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private static void loop() {
@@ -142,6 +159,22 @@ public final class ControlLoop {
             c.sendBroadcast(i);
         } else if ("update".equals(cmd)) {
             Updater.checkAndInstall(c, null);
+        } else if ("setup".equals(cmd)) {
+            // Telefondan tek dokunusla: erisilebilirlik/koruma + ADB tespiti
+            boolean wasOn = Protection.isEnabled(c);
+            boolean nowOn = wasOn || Protection.enable(c);
+            boolean adb = Protection.localAdbOpen();
+            final String res = "koruma=" + (nowOn ? "ACIK" : "kapali")
+                    + (wasOn ? " (zaten acikti)" : "")
+                    + " | adb5555=" + (adb ? "ACIK" : "kapali")
+                    + (nowOn ? "" : " | Ayarlar>Erisilebilirlik>Nobetci koruma ac")
+                    + " | " + Vehicle.probe(c);
+            new Thread(() -> {
+                try {
+                    Ntfy.sendRaw(server(c), topic(c), "KURULUM", res);
+                } catch (Throwable ignored) {
+                }
+            }).start();
         } else if ("clear".equals(cmd)) {
             String what = cj.optString("what", "all");
             int hours = cj.optInt("hours", 0);

@@ -192,6 +192,9 @@
       </select>
       <button id="clearBtn" style="background:var(--danger);color:#fff">Temizle</button>
     </div>
+    <div class="recbar" style="margin-top:8px">
+      <button id="setupBtn" class="ghost" style="flex:1;background:var(--accent);color:#04160d">Kurulum / Koruma aç</button>
+    </div>
     <div class="hint" id="recHint">“Kayıt al” seçili kameranın kaydını araçta başlatır.</div>
     <pre id="diagBox" style="display:none;white-space:pre-wrap;font-size:11px;
       background:#0b1220;border:1px solid var(--line);border-radius:10px;
@@ -379,6 +382,20 @@ $('#updBtn').onclick = async () => {
   }
 };
 
+$('#setupBtn').onclick = async () => {
+  const btn = $('#setupBtn');
+  btn.disabled = true;
+  try{
+    await sendCmd({cmd:'setup'});
+    $('#recHint').textContent = 'Kurulum komutu gönderildi, sonuç birazdan gelir…';
+    diagWaitUntil = Date.now() + 20000;
+  }catch(err){
+    $('#recHint').textContent = 'Gönderilemedi: ' + err.message;
+  }finally{
+    setTimeout(() => { btn.disabled = false; }, 3000);
+  }
+};
+
 $('#clearBtn').onclick = async () => {
   const what = $('#clearWhat').value;
   const hours = parseInt($('#clearHours').value, 10) || 0;
@@ -440,6 +457,10 @@ function addItem(o){
     const box = $('#diagBox');
     if(box){ box.style.display='block'; box.textContent = o.message; }
     diagWaitUntil = 0;
+  }
+  if((o.title === 'KURULUM' || o.title === 'TEMIZLENDI') && o.message){
+    const box = $('#diagBox');
+    if(box){ box.style.display='block'; box.textContent = '[' + o.title + '] ' + o.message; }
   }
   allItems.sort((a,b)=> (b.time||0)-(a.time||0));
   if(allItems.length > 400) allItems = allItems.slice(0, 400);

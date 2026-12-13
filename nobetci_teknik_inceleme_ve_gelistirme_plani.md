@@ -391,3 +391,74 @@ Kod ajanı çalışmayı tamamladığında aşağıdaki çıktıları sunmalıd�
 - Android foreground service belgeleri: https://developer.android.com/develop/background-work/services/foreground-services
 
 **Son not:** Bu doküman bir geliştirme ve doğrulama planıdır; aracın mevcut yazılımında ADB'nin kesin açılabileceği, Yoldaş'ın kullandığı tüm özel mekanizmanın bilindiği veya Nöbetçi'nin araç kapalıyken kesin kayıt yapabileceği iddiası değildir. Nihai kararlar gerçek araçtan alınan log, izin kontrolü, kamera kareleri ve doğrulanmış kayıt dosyalarıyla verilmelidir.
+
+---
+
+## 12. GitHub araştırması — doğrulanmış bulgular (Aralık 2026)
+
+Kaynak: `github.com/yoldas-io/yoldas` (resmî belgeler), `github.com/homeo26/byd-dashvoice` (açık kaynak, MIT), `github.com/On-dream/BYDAutoStart`.
+
+### 12.1 Yoldaş'ın mekanizması (resmî belgelerden birebir alıntı)
+
+`docs/kurulum.md`, "Debug modu ve Yoldaş yardımcısı" bölümü:
+
+- Araç ekranında **BYD TestTools** açılır, **`Wireless adb debug switch`** ve
+  **`Debug mode when USB is connected`** anahtarları açılır.
+- Android onay penceresinde **"Her zaman izin ver"** işaretlenir (bir kez).
+- Yardımcı bu **yerel debug bağlantısı üzerinden** çalışır ve yalnız şu ayarları değiştirir:
+  **erişilebilirlik servisi listesi**, pil kısıtlaması muafiyeti, alt çubuk, Wi-Fi.
+  Uygulama kaldırılınca bunları geri alır.
+- **"Uygulama beklenmedik biçimde kapanırsa yardımcı onu yeniden başlatmayı dener…
+  Uygulamayı zorla durdursanız bile yardımcı bağlıysa yeniden başlatır."**
+  (10 dakikada en çok 6 deneme.)
+- Park hâlinde bağlantı için **CPU ve Wi-Fi desteği** sağlanır; internet yoksa araç
+  uyandırılır: ilk 10 dakikada 30 sn'de bir, sonra 2 dakikada bir, en çok 6 saat.
+
+**Sonuç:** Kapanma/öldürülme sorununun çözümü uygulama içi keep-alive değil,
+**yerel ADB yardımcısıdır**. Aynı mekanizma kurulum ve erişilebilirlik açmayı da çözer.
+
+### 12.2 APK kurulumu (docs/byd-apk-yuklenmiyor.md)
+
+- BYD yükleyicisi `"For your driving safety... do not install third party apps"` diyerek engelleyebilir.
+- Yol 1: dosya yöneticisinde APK'ya dokun (bazı sürümlerde "Yükle" düğmesi yok/soluk).
+- Yol 2: **bilgisayardan ADB** (`adb connect <ip>:5555`, `adb install -r`).
+- Yol 3: USB özel klasörü (ör. `Third Party Apps 90`) — sürüme bağlı.
+- Yol 4: ücretli üçüncü taraf QR/ADB açma hizmetleri.
+
+### 12.3 BYD izin katmanı (byd-dashvoice, MIT lisanslı açık kaynak)
+
+- `BYDAUTO_*_COMMON` → dangerous, runtime verilebilir; `getInstance()`'ı o açar.
+- `BYDAUTO_*_GET` / `_SET` → **signature|privileged**; her metotta ayrıca denetlenir.
+- Çözüm: yalnız `BYDAUTO` içeren izin kontrollerini `GRANTED` döndüren `ContextWrapper`.
+  Çağrı gerçek MCU binder'ına gider. **Bu yöntem gerçek izin kazandırmaz**; yalnızca
+  framework'ün yerel kontrolünü geçer. Bu nedenle §2.4'teki uyarı geçerliliğini korur
+  ve üretimde "doğrulanmamış" sayılmalıdır.
+
+## 13. Durum raporu (bu çalışma)
+
+| # | Bulgu | Durum |
+|---|---|---|
+| 2.1 | `liveCams=4` sabit atama | Kısmen çözüldü — gerçek kare sayacı (`frames()`) ve boş-kanal onarımı eklendi; UI hâlâ tek bayrak |
+| 2.2 | Kamera ID tahmini | Açık — tahmini ID yolu duruyor, loglanıyor |
+| 2.3 | MCU uyandırma "başarı" yorumu | Kısmen — `Mcu.read()` ile durum ayrıca okunup loglanıyor |
+| 2.4 | İzin taklidi | Uygulandı ama **doğrulanmadı** (§12.3) |
+| 2.5 | Accessibility = keep-alive garantisi değil | Kabul edildi; artık **ADB yardımcısı** asıl mekanizma |
+| 2.6 | Watchdog 5 dk garantisi | Kabul edildi — backoff eklendi, kesin zaman iddia edilmiyor |
+| 2.7 | FGS türü | Açık — `dataSync` kullanılıyor; gerçek SDK_INT telemetrisi bekliyor |
+| 2.8 | `WRITE_SECURE_SETTINGS` | Açık — normal uygulama alamaz; ADB yolu eklendi |
+| — | **ADB yardımcısı (yeni)** | **Uygulandı** — `AdbKey`, `AdbClient`, `AdbHelper` |
+| — | Siyah foto | Düzeltildi — GL doku koordinatları `0..1` ayrıldı |
+
+## 14. Kullanıcı için tek seferlik adım (zorunlu)
+
+Araç ekranında, **bir kez**:
+
+1. **BYD TestTools**'u aç.
+2. **Wireless adb debug switch** → aç.
+3. **Debug mode when USB is connected** → aç.
+4. Android "Hata ayıklamaya izin verilsin mi?" → **Her zaman izin ver** → İzin ver.
+5. Nöbetçi'de **"ADB yardimci"** düğmesine bas (veya telefondan **ADB kurulum**).
+
+Bundan sonra kurulum, erişilebilirlik ve öldürülünce yeniden başlatma otomatiktir.
+Bu adım Yoldaş için de aynıdır; atlanamaz.
+

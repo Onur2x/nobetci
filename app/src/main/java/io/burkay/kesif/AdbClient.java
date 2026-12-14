@@ -48,15 +48,21 @@ public final class AdbClient {
 
     /** 127.0.0.1:5555'e baglan ve el sikis. */
     public synchronized boolean connect(AdbKey key, int timeoutMs) {
-        return connect(key, 5555, timeoutMs);
+        return connect(key, "127.0.0.1", 5555, timeoutMs);
     }
 
-    /** Belirtilen porttaki yerel adbd'ye baglan. */
+    /** Belirtilen host:port'taki adbd'ye baglan. */
     public synchronized boolean connect(AdbKey key, int port, int timeoutMs) {
+        return connect(key, "127.0.0.1", port, timeoutMs);
+    }
+
+    /** Belirtilen host:port'taki adbd'ye baglan (Wi-Fi IP'si dahil). */
+    public synchronized boolean connect(AdbKey key, String host, int port, int timeoutMs) {
         close();
+        pubkeySent = false;
         try {
             sock = new Socket();
-            sock.connect(new InetSocketAddress("127.0.0.1", port), timeoutMs);
+            sock.connect(new InetSocketAddress(host, port), timeoutMs);
             sock.setSoTimeout(timeoutMs);
             in = sock.getInputStream();
             out = sock.getOutputStream();

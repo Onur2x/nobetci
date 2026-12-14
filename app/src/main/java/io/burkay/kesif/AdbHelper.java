@@ -34,25 +34,37 @@ public final class AdbHelper {
         if (client != null && client.connected()) return client;
         AdbKey key = AdbKey.get(c);
         if (key == null) return null;
-        // 1) adbd'nin gercekten dinledigi portu bul (en guvenilir)
-        for (int p : listeningPorts()) {
-            AdbClient cl = new AdbClient();
-            if (cl.connect(key, p, 4000)) {
-                client = cl;
-                return cl;
+
+        // 1) adbd'nin dinledigi portlari bul
+        java.util.List<Integer> ports = listeningPorts();
+        // 2) Bu cihazin TUM yerel IP'leri (Wi-Fi 192.168.x.x dahil) + loopback
+        java.util.List<String> hosts = new java.util.ArrayList<>();
+        hosts.add("127.0.0.1");
+        hosts.addAll(localIps());
+
+        // Once: gercek dinlenen port x gercek IP kombinasyonlari
+        for (String host : hosts) {
+            for (int p : ports) {
+                AdbClient cl = new AdbClient();
+                if (cl.connect(key, host, p, 4000)) {
+                    client = cl;
+                    return cl;
+                }
+                lastAdbStatus = cl.status();
+                cl.close();
             }
-            lastAdbStatus = cl.status();
-            cl.close();
         }
-        // 2) Bilinen yaygin adb portlarini dene
-        for (int p : new int[]{5555, 5556, 5557, 5558, 5038}) {
-            AdbClient cl = new AdbClient();
-            if (cl.connect(key, p, 2500)) {
-                client = cl;
-                return cl;
+        // Sonra: yaygin portlar (dinlenen port listesi bossa)
+        for (String host : hosts) {
+            for (int p : new int[]{5555, 5556, 5557, 5038}) {
+                AdbClient cl = new AdbClient();
+                if (cl.connect(key, host, p, 2000)) {
+                    client = cl;
+                    return cl;
+                }
+                lastAdbStatus = cl.status();
+                cl.close();
             }
-            lastAdbStatus = cl.status();
-            cl.close();
         }
         return null;
     }
@@ -61,6 +73,41 @@ public final class AdbHelper {
 
     public static String lastStatus() {
         return lastAdbStatus;
+    }
+
+    /** Cihazin tum yerel IPv4 adresleri (wlan0 vb.). */
+    private static java.util.List<String> localIps() {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        // /proc/net/fib_trie veya NetworkInterface ile
+        try {
+            java.util.Enumeration<java.net.NetworkInterface> en =
+                    java.net.NetworkInterface.getNetworkInterfaces();
+            while (en != null && en.hasMoreElements()) {
+                java.net.NetworkInterface ni = en.nextElement();
+                if (ni == null || !ni.isUp() || ni.isLoopback()) continue;
+                java.util.Enumeration<java.net.InetAddress> as = ni.getInetAddresses();
+                while (as.hasMoreElements()) {
+                    java.net.InetAddress a = as.nextElement();
+                    if (a instanceof java.net.Inet4Address) {
+                        String ip = a.getHostAddress();
+                        if (ip != null && !out.contains(ip)) out.add(ip);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
+    /** Test icin: hangi IP'ler ve portlar var. */
+    public static String probeInfo() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("IP'ler: ");
+        for (String h : localIps()) sb.append(h).append(' ');
+        if (sb.toString().endsWith(": ")) sb.append("(yok) ");
+        sb.append("| portlar: ");
+        for (int p : listeningPorts()) sb.append(p).append(' ');
+        return sb.toString().trim();
     }
 
     /**
@@ -86,10 +133,13 @@ public final class AdbHelper {
                     if (!"0A".equalsIgnoreCase(f[3])) continue;
                     String[] ap = f[1].split(":");
                     if (ap.length != 2) continue;
-                    String addr = ap[0];
-                    boolean loopback = addr.equals("0100007F")
-                            || addr.equals("00000000000000000000000001000000");
-                    if (!loopback) continue;
+                    String addr = ap[0].toUpperCase();
+                    // 0100007F = 127.0.0.1, 00000000 = 0.0.0.0 (tum arayuzler),
+                    // 00000000000000000000000001000000 = ::1, ...0000 = ::
+                    boolean any = addr.equals("0100007F") || addr.equals("00000000")
+                            || addr.equals("00000000000000000000000001000000")
+                            || addr.equals("00000000000000000000000000000000");
+                    if (!any) continue;
                     try {
                         int port = Integer.parseInt(ap[1], 16);
                         if (port > 1024 && !out.contains(port)) out.add(port);
@@ -231,12 +281,9 @@ public final class AdbHelper {
     public static String setup(Context c) {
         AdbClient cl = conn(c);
         if (cl == null) {
-            StringBuilder lp = new StringBuilder();
-            java.util.List<Integer> ports = listeningPorts();
-            for (int p : ports) lp.append(p).append(' ');
-            return "ADB baglanti YOK (" + lastAdbStatus + ")"
-                    + " | dinlenen portlar: " + (lp.length() == 0 ? "yok" : lp.toString().trim())
-                    + " | TestTools'ta Wireless adb debug acik + aracta 'Her zaman izin ver'";
+            return "ADB baglanti YOK (" + lastAdbStatus + ") | " + probeInfo()
+                    + " | TestTools: Wireless adb + USB debug acik olmali; "
+                    + "ilk baglantida aracta 'Her zaman izin ver'";
         }
         boolean acc = enableAccessibility(c);
         cl.shell("dumpsys deviceidle whitelist +" + PKG, T);

@@ -462,3 +462,78 @@ Araç ekranında, **bir kez**:
 Bundan sonra kurulum, erişilebilirlik ve öldürülünce yeniden başlatma otomatiktir.
 Bu adım Yoldaş için de aynıdır; atlanamaz.
 
+---
+
+## 15. wheregoes/byd-dolphin-hacking bulguları (Microsoft araştırma, MIT)
+
+Kaynak: `github.com/wheregoes/byd-dolphin-hacking` (90 yıldız, DiLink 3 / Android 10).
+
+### 15.1 ADB adresi — KRİTİK
+
+> `adb connect 192.168.10.10:5555` — **Head Unit IP: `192.168.10.10` (car WiFi)**
+
+`adbd` **loopback'te (127.0.0.1) değil, aracın Wi-Fi arayüzünde** dinler.
+Uygulama bu yüzden yalnız `127.0.0.1:5555` denediğinde bağlanamıyordu.
+**Düzeltme:** uygulama artık **tüm yerel IPv4 adresleri × `/proc/net/tcp{,6}`'de
+dinlenen tüm portlar** kombinasyonunu dener (0.0.0.0/:: dahil).
+
+### 15.2 TestTools ve kurulum yolları
+
+- **Master şifre: `BYD6125F`** (DiLink 3 genel; Hindistan `130820`).
+- **USB yöntemi (PC'siz!):** USB bellekte kök klasör `Third Party Apps <ülke kodu>`
+  (ör. Türkiye için ülke kodu sistem özelliği `sys.byd.countrycode`'dan okunur), APK'yı içine
+  koy, USB'yi tak → şifre sor → `BYD6125F` → dosya tarayıcı açılır → kur.
+- ADB yolu: TestTools → Wireless adb + Debug mode when USB → araçta "Her zaman izin ver".
+- APK kısıtları: **ARM64**, `targetSdk ≤ 33`, `minSdk ≤ 29`.
+
+### 15.3 Kamera sistemi — EN BÜYÜK TEKNİK BULGU
+
+İki ayrı API:
+- `BYDAutoPanoramaDevice` → yalnız görüntü modu/döndürme; **sunucu tarafı izin**, bypass çalışmaz.
+- **`AVMCamera` / `JNIBMMCamera`** (`/system/framework/bmmcamera.jar`, dünya-okunur) → gerçek kare.
+
+**Kritik SELinux gerçeği:**
+> "An installed app can never do this (SELinux denies `untrusted_app_*` the `bmmcameraserver`
+> binder); a process launched over ADB can."
+
+Yani **kurulu uygulama kameraya binder üzerinden erişemeyebilir**; `shell` uid'li
+`app_process` erişebilir. Bizim önizleme çalışıyor (addTexture `true`), fakat bu, kayıt
+yolunu ADB'den başlatılan bir yardımcı sürece taşımanın gerekçesini güçlendirir.
+
+**Piksel formatı hatası (siyah/yanlış renk nedeni olabilir):**
+> Callback `colorFormat=21` (NV12) der ama buffer **NV21**'dir (V,U sırası).
+> Encoder'a `MediaFormat.KEY_COLOR_FORMAT = 0x7FA30C00`
+> (`OMX_QCOM_ColorFormatYVU420SemiPlanar`) verilirse yazılım dönüşümü gerekmez.
+
+**Kanal → yön (Dolphin'de ölçülen):**
+
+| callback index | yön |
+|---|---|
+| 1 | arka |
+| 2 | sol |
+| 3 | sağ |
+| 4 | ön |
+
+(Bizim varsayılan eşlememizle uyumlu: 1 Arka, 2 Sol, 3 Sağ, 4 Ön.)
+
+**Kare boyutu:** 1280×960 (tek kanal), 5120×960 (4'ü birleşik), ~10-11 FPS.
+**Hardware encode:** `OMX.qcom.video.encoder.avc/hevc` shell uid'den çalışır.
+**Renk meta:** BT.601 PAL + limited range + SDR video ayarlanmalı.
+
+### 15.4 İçerik sağlayıcı (batarya için alternatif)
+
+> `adb shell "content query --uri content://com.byd.carStatusProvider/car_status"`
+
+Araç verisi (batarya, lastik, bakım, tüketim) bu sağlayıcıdan da okunabilir. BYDAUTO_*
+reflect yolu çalışmazsa bu yedek yol denenebilir.
+
+### 15.5 DiLink sürüm tablosu
+
+| DiLink | Controller | CPU | Android | Branch |
+|---|---|---|---|---|
+| DiLink 50 | 13 | Qualcomm 665 | 10 | 13.1.32 |
+| DiLink 50P | 13 | Qualcomm 665 | 10 | 13.1.33 |
+| DiLink 100 | 23 | Qualcomm 778G | 12 | 23.1.x |
+| DiLink 150 | 34 | BYD 9000 | 13 | 34.1.x |
+
+

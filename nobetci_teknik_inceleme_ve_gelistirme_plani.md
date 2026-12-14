@@ -652,3 +652,41 @@ ekranını açar; oradan `Pil`/`Auto-start` bölümüne geçilir.
 5. **ADB yardimci > Tum adresleri test et** → bağlanmıyorsa nedeni satır satır.
 6. **Ayarlar > Uygulamalar > Auto-start Management** → Nöbetçi satırı **KAPALI**.
 
+## 18. Güncelleme neden hiç ulaşmıyordu? (imza + push)
+
+İki ayrı kök neden bulundu:
+
+1. **Push edilmemiş commit'ler:** yerel `main`, `origin/main`'in **29 commit
+   önündeydi**. GitHub Actions yalnızca **push** ile APK üretir → araçtaki APK
+   eski koddan kalma. Düzeltmeler GitHub'a gitmedikçe araca inmez.
+2. **Kararsız imza anahtarı:** `assembleDebug` her CI koşusunda yeni bir debug
+   anahtarı üretiyordu. Anahtar her seferinde değişince `pm install -r` /
+   "APK kur" **`INSTALL_FAILED_UPDATE_INCOMPATIBLE`** ile reddedilir. Yani
+   güncelleme hiçbir zaman üstüne kurulamıyordu.
+
+Düzeltme:
+- `keystore/nobetci.jks` eklendi; `app/build.gradle` hem `debug` hem `release`
+  derlemesini **bu sabit anahtarla** imzalıyor. Bundan sonra tüm derlemeler
+  birbiri üstüne kurulabilir. (Anahtar parolası: `nobetci123`, alias `nobetci`;
+  bu bir gizlilik anahtarı değil, sadece güncelleme sürekliliği içindir.)
+- Gradle/Android Studio olmadan derleme: **`tools/build_apk.ps1`**
+  (`ANDROID_SDK` gerekir; build-tools **35.x** kullanın, 34'ün `d8`'i Java 17
+  sınıflarında NPE veriyor).
+- Bilgisayardan kurulum: **`tools/install_adb.ps1`** (`adb` yoksa indirir,
+  `adb connect 192.168.10.10:5555`, `install -r`).
+
+Hazır APK: `dist/nobetci-1.0.900.apk` (bu commit ile üretildi, yukarıdaki
+anahtarla imzalı).
+
+> **İlk kurulum notu:** Araçtaki eski APK **bilinmeyen bir anahtarla** imzalı
+> olduğu için üstüne kurulamaz. Bir kez kaldırmak gerekir:
+> `adb uninstall io.burkay.kesif` (veya `install_adb.ps1 -Uninstall`).
+> Bu, uygulama ayarlarını siler; sonrasındaki güncellemeler sorunsuz üstüne kurulur.
+
+### 18.1 Bu makinede derleme (özet)
+
+```powershell
+$env:ANDROID_SDK = "C:\Android\Sdk"      # build-tools 35.x + platforms/android-33..34
+.\tools\build_apk.ps1 -VersionCode 901
+.\tools\install_adb.ps1 -Uninstall       # sadece ilk sefer
+```

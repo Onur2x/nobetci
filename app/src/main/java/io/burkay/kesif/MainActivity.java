@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
     private Button sentryBtn;
     private Button storageBtn;
     private Button parkBtn;
+    private Button autoParkBtn;
     private Button diskBtn;
     private Button korumaBtn;
     private SeekBar sensBar;
@@ -181,6 +182,7 @@ public class MainActivity extends Activity {
             android.content.IntentFilter f = new android.content.IntentFilter();
             f.addAction(ControlLoop.CMD_FOTO);
             f.addAction(ControlLoop.CMD_REC);
+            f.addAction(ControlLoop.CMD_LIVE);
             if (Build.VERSION.SDK_INT >= 33) {
                 registerReceiver(cmdReceiver, f, Context.RECEIVER_NOT_EXPORTED);
             } else {
@@ -451,6 +453,11 @@ public class MainActivity extends Activity {
                     int t = tileForCam(cam == null ? "" : cam);
                     if (t >= 0) startVideo(t, sec);
                 });
+            } else if (ControlLoop.CMD_LIVE.equals(action)) {
+                final String cam = intent.getStringExtra("cam");
+                final int sec = intent.getIntExtra("sec", 30);
+                if (!started || prefs.getBoolean(SentinelService.PREF_AUTO, false)) return;
+                new Thread(() -> liveStream(cam, sec)).start();
             }
         }
     };
@@ -486,6 +493,38 @@ public class MainActivity extends Activity {
         } catch (Throwable e) {
             return null;
         }
+    }
+
+    /** Telefondan canli akis: sec suresince ~3 sn'de bir kare gonderir (nobet aktifken). */
+    private void liveStream(String cam, int sec) {
+        long until = System.currentTimeMillis() + sec * 1000L;
+        String[] names = {"Arka", "Sol", "Sag", "On"};
+        int idx = 0;
+        runOnUiThread(() -> setStatus("Canli akis " + sec + " sn..."));
+        while (System.currentTimeMillis() < until && started && !isDestroyed()) {
+            String target = cam;
+            if (target == null || target.trim().isEmpty() || "all".equalsIgnoreCase(target)) {
+                target = names[idx % names.length];
+                idx++;
+            }
+            final String tgt = target;
+            File j = grabToFile(tgt);
+            if (j != null) {
+                try {
+                    Ntfy n = new Ntfy(ntfyServer(), ntfyTopic());
+                    final String r = n.sendPhoto(j, tgt + " canli", "canli akis", 3);
+                    runOnUiThread(() -> setStatus("Canli " + tgt + ": " + r));
+                } finally {
+                    j.delete();
+                }
+            }
+            try {
+                Thread.sleep(3000);
+            } catch (InterruptedException e) {
+                return;
+            }
+        }
+        runOnUiThread(() -> setStatus("Canli akis bitti."));
     }
 
     private void sendStatusNow() {
@@ -618,7 +657,13 @@ public class MainActivity extends Activity {
         parkBtn = Ui.button(this, "", 13f);
         parkBtn.setPadding(Ui.dp(this, 10), Ui.dp(this, 11), Ui.dp(this, 10), Ui.dp(this, 11));
         setParkBtnLook();
-        left.addView(parkBtn, block(0, 0, 0, 8));
+        left.addView(parkBtn, block(0, 0, 0, 6));
+
+        // Oto park (ekran kapaninca kendiliginden baslar)
+        autoParkBtn = Ui.button(this, "", 11f);
+        autoParkBtn.setPadding(Ui.dp(this, 10), Ui.dp(this, 9), Ui.dp(this, 10), Ui.dp(this, 9));
+        setAutoParkBtnLook();
+        left.addView(autoParkBtn, block(0, 0, 0, 8));
 
         // Baslat / Durdur
         Button start = Ui.button(this, "Baslat", 13f);
@@ -725,6 +770,8 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {
         }
         sensRow.addView(sensBar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button zoneBtn = Ui.button(this, "Bolge", 11f);
+        sensRow.addView(zoneBtn, margin(10, 0, 0, 0));
         bottom.addView(sensRow, margin(0, 0, 0, 6));
 
         LinearLayout tgRow = new LinearLayout(this);
@@ -756,7 +803,19 @@ public class MainActivity extends Activity {
         videoBtn.setOnClickListener(v -> startVideo(-1, 10));
         storageBtn.setOnClickListener(v -> cycleStorage());
         parkBtn.setOnClickListener(v -> togglePark());
+        autoParkBtn.setOnClickListener(v -> {
+            boolean on = !prefs.getBoolean("auto_park", false);
+            prefs.edit().putBoolean("auto_park", on).apply();
+            setAutoParkBtnLook();
+            if (on) {
+                setStatus("Oto park acildi: ekran 90 sn kapali kalirsa park nobeti baslar, acilinca durur.");
+            } else {
+                setStatus("Oto park kapatildi.");
+            }
+            sendStatusNow();
+        });
         diskBtn.setOnClickListener(v -> diskTest());
+        zoneBtn.setOnClickListener(v -> showZoneEditor());
         updateBtn.setOnClickListener(v -> doUpdate());
         adbBtn.setOnClickListener(v -> adbMenu());
         korumaBtn.setOnClickListener(v -> {
@@ -965,6 +1024,13 @@ public class MainActivity extends Activity {
         Ui.setToggle(parkBtn, this, on, Ui.PARK);
     }
 
+    private void setAutoParkBtnLook() {
+        if (autoParkBtn == null) return;
+        boolean on = prefs.getBoolean("auto_park", false);
+        autoParkBtn.setText(on ? "OTO PARK: ACIK" : "Oto park: kapali");
+        Ui.setToggle(autoParkBtn, this, on, Ui.ACCENT);
+    }
+
     private void updateKorumaBtn() {
         if (korumaBtn == null) return;
         boolean on = Protection.isEnabled(this);
@@ -1150,10 +1216,68 @@ public class MainActivity extends Activity {
         return 0.055 - (p / 100.0) * 0.05;
     }
 
+    /** 3x3 bolge editoru: kapatilan bolgelerdeki hareket sayilmaz (agac/golge vs). */
+    private void showZoneEditor() {
+        final int[] mask = {Motion.zoneMask(this)};
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(Ui.dp(this, 18), Ui.dp(this, 10), Ui.dp(this, 18), Ui.dp(this, 2));
+        TextView hint = Ui.text(this,
+                "Kapali bolgelerdeki hareket SAYILMAZ. Gokyuzu/agac kaynakli yanlis alarm icin ust satiri kapatabilirsin.",
+                10f, Ui.MUTED, false);
+        hint.setMaxLines(2);
+        wrap.addView(hint, margin(0, 0, 0, 8));
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        final Button[][] cells = new Button[3][3];
+        for (int r = 0; r < 3; r++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c2 = 0; c2 < 3; c2++) {
+                final int bit = r * 3 + c2;
+                Button cell = Ui.button(this, "", 10f);
+                cells[r][c2] = cell;
+                updateZoneCell(cell, mask[0], bit);
+                cell.setOnClickListener(v -> {
+                    mask[0] ^= (1 << bit);
+                    prefs.edit().putInt("zones", mask[0]).apply();
+                    for (int rr = 0; rr < 3; rr++) {
+                        for (int cc = 0; cc < 3; cc++) {
+                            updateZoneCell(cells[rr][cc], mask[0], rr * 3 + cc);
+                        }
+                    }
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1f);
+                lp.setMargins(Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 2));
+                row.addView(cell, lp);
+            }
+            grid.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        wrap.addView(grid);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Hareket bolgeleri")
+                .setView(wrap)
+                .setPositiveButton("Tamam", (d, w) -> setStatus("Bolgeler kaydedildi."))
+                .setNegativeButton("Tumu acik", (d, w) -> {
+                    prefs.edit().putInt("zones", 511).apply();
+                    setStatus("Tum bolgeler acik.");
+                })
+                .show();
+    }
+
+    private void updateZoneCell(Button cell, int mask, int bit) {
+        boolean on = ((mask >> bit) & 1) != 0;
+        cell.setText(on ? "ACIK" : "KAPALI");
+        Ui.setToggle(cell, this, on, Ui.GOOD);
+    }
+
     private void sampleAndDetect() {
         if (!started) return;
         double worst = 0;
         int worstTile = -1;
+        double worstLuma = 255;
+        int zoneMask = Motion.zoneMask(this);
         for (int i = 0; i < TILE_COUNT; i++) {
             TextureView tv = views[i];
             if (tv == null || !tv.isAvailable()) continue;
@@ -1164,14 +1288,17 @@ public class MainActivity extends Activity {
                 continue;
             }
             if (tiny == null) continue;
-            double d = diff(prevTiny[i], tiny);
+            double d = Motion.diffZoned(prevTiny[i], tiny, zoneMask);
+            double lu = Motion.meanLuma(tiny);
             prevTiny[i] = tiny;
             if (d > worst) {
                 worst = d;
                 worstTile = i;
+                worstLuma = lu;
             }
         }
-        if (worst > threshold()) {
+        double th = threshold() * Motion.nightFactor(worstLuma);
+        if (worst > th) {
             long now = System.currentTimeMillis();
             if (now - lastEventMs > 30000) {
                 lastEventMs = now;
@@ -1179,7 +1306,8 @@ public class MainActivity extends Activity {
                 final int tile = worstTile;
                 String camName = AVM_NAMES[map[tile] - 1];
                 String reason = camName + " kamerada hareket (skor="
-                        + String.format(Locale.US, "%.3f", worst) + ")";
+                        + String.format(Locale.US, "%.3f", worst) + "/esik="
+                        + String.format(Locale.US, "%.3f", th) + ")";
                 setStatus("OLAY #" + eventCount + ": " + reason);
                 captureAndSend(eventCount, tile, reason);
                 startVideo(tile, 8);
@@ -1188,23 +1316,7 @@ public class MainActivity extends Activity {
     }
 
     private double diff(Bitmap a, Bitmap b) {
-        if (a == null || b == null) return 0;
-        if (a.getWidth() != b.getWidth() || a.getHeight() != b.getHeight()) return 1;
-        int w = a.getWidth();
-        int h = a.getHeight();
-        long sum = 0;
-        int count = 0;
-        for (int y = 0; y < h; y += 2) {
-            for (int x = 0; x < w; x += 2) {
-                int p1 = a.getPixel(x, y);
-                int p2 = b.getPixel(x, y);
-                sum += Math.abs(((p1 >> 16) & 0xFF) - ((p2 >> 16) & 0xFF));
-                sum += Math.abs(((p1 >> 8) & 0xFF) - ((p2 >> 8) & 0xFF));
-                sum += Math.abs((p1 & 0xFF) - (p2 & 0xFF));
-                count += 3;
-            }
-        }
-        return count == 0 ? 0 : (sum / (double) count) / 255.0;
+        return Motion.diffZoned(a, b, 511);
     }
 
     private Bitmap grab(int tile) {

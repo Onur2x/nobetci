@@ -702,7 +702,21 @@ public class MainActivity extends Activity {
         sensRow.addView(sensLabel, margin(0, 0, 10, 0));
         sensBar = new SeekBar(this);
         sensBar.setMax(100);
-        sensBar.setProgress(25);
+        sensBar.setProgress(prefs.getInt("sens", 25));
+        sensBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (fromUser) prefs.edit().putInt("sens", progress).apply();
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+            }
+        });
         try {
             sensBar.getProgressDrawable().setColorFilter(
                     Ui.ACCENT, android.graphics.PorterDuff.Mode.SRC_IN);
@@ -1376,6 +1390,8 @@ public class MainActivity extends Activity {
         boolean parkActive = prefs.getBoolean(SentinelService.PREF_AUTO, false);
         if (explicitStop && !parkActive) {
             recording = false;
+            AppState.recording = false;
+            AppState.recCam = "";
             avm.close();
         }
     }

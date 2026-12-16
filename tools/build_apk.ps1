@@ -12,10 +12,17 @@
 # Çıktı: dist/nobetci-<sürüm>.apk  (keystore/nobetci.jks ile imzalı)
 
 param(
-    [int]$VersionCode = 900,
+    [int]$VersionCode = 0,
     [string]$VersionName = "",
     [string]$AndroidSdk = $env:ANDROID_SDK
 )
+
+# Surum kodu 0 (verilmedi) = otomatik epoch dakika (unix saniye / 60).
+# Neden: hep artar; aracta 901..907 hatti veya 3658253 gibi eski CI surumleri
+# kurulu olsa bile yeni APK uste kurulur (Android dusuk surumu reddeder).
+if ($VersionCode -le 0) {
+    $VersionCode = [int][math]::Floor([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() / 60)
+}
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot

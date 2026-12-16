@@ -32,7 +32,10 @@ jobs:
           gradle-version: '8.7'
 
       - name: Build debug APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace -PappVersionCode=${{ github.run_number }}
+        # Surum kodu = epoch dakika: her zaman artar; aracta eski CI surumleri
+        # (build-N = kucuk kod) veya 3658253 gibi surumler kurulu olsa bile
+        # yeni APK'nin uste kurulmasi Android tarafindan kabul edilir.
+        run: gradle :app:assembleDebug --no-daemon --stacktrace -PappVersionCode=$(( $(date +%s) / 60 ))
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

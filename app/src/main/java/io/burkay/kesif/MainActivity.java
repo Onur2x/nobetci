@@ -220,8 +220,12 @@ public class MainActivity extends Activity {
     }
 
     private void loadNtfy() {
-        ntfy = new Ntfy(prefs.getString("ntfy_server", "https://ntfy.sh"),
-                prefs.getString("ntfy_topic", ""));
+        String srv = prefs.getString("ntfy_server", "");
+        String tp = prefs.getString("ntfy_topic", "");
+        if (srv.trim().isEmpty()) srv = Ntfy.DEFAULT_SERVER;
+        if (tp.trim().isEmpty()) tp = Ntfy.DEFAULT_TOPIC;
+        prefs.edit().putString("ntfy_server", srv).putString("ntfy_topic", tp).apply();
+        ntfy = new Ntfy(srv, tp);
     }
 
     private void startKeepAlive() {
@@ -425,7 +429,8 @@ public class MainActivity extends Activity {
     }
 
     private String ntfyTopic() {
-        return prefs.getString("ntfy_topic", "");
+        String t = prefs.getString("ntfy_topic", "");
+        return t.trim().isEmpty() ? Ntfy.DEFAULT_TOPIC : t;
     }
 
     /** ControlLoop'tan gelen foto/rec komutlarini (uygulama gorunurklen) isler. */
@@ -781,7 +786,7 @@ public class MainActivity extends Activity {
         LinearLayout tgRow = new LinearLayout(this);
         tgRow.setOrientation(LinearLayout.HORIZONTAL);
         serverEdit = Ui.input(this, "https://ntfy.sh", 10f);
-        topicEdit = Ui.input(this, "ntfy konu (opsiyonel)", 10f);
+        topicEdit = Ui.input(this, "ntfy konu", 10f);
         Button saveBtn = Ui.button(this, "Kaydet", 12f);
         serverEdit.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.34f));
         topicEdit.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.44f));
@@ -792,8 +797,9 @@ public class MainActivity extends Activity {
         bottom.addView(tgRow);
 
         String srv = prefs.getString("ntfy_server", "");
-        serverEdit.setText(srv.isEmpty() ? "https://ntfy.sh" : srv);
-        topicEdit.setText(prefs.getString("ntfy_topic", ""));
+        serverEdit.setText(srv.isEmpty() ? Ntfy.DEFAULT_SERVER : srv);
+        String tp = prefs.getString("ntfy_topic", "");
+        topicEdit.setText(tp.isEmpty() ? Ntfy.DEFAULT_TOPIC : tp);
 
         right.addView(bottom, block(0, 8, 0, 0));
 
@@ -848,9 +854,13 @@ public class MainActivity extends Activity {
         updateStorageBtn();
         updateKorumaBtn();
         saveBtn.setOnClickListener(v -> {
+            String sAddr = serverEdit.getText().toString().trim();
+            String sTopic = topicEdit.getText().toString().trim();
+            if (sAddr.isEmpty()) { sAddr = Ntfy.DEFAULT_SERVER; serverEdit.setText(sAddr); }
+            if (sTopic.isEmpty()) { sTopic = Ntfy.DEFAULT_TOPIC; topicEdit.setText(sTopic); }
             prefs.edit()
-                    .putString("ntfy_server", serverEdit.getText().toString().trim())
-                    .putString("ntfy_topic", topicEdit.getText().toString().trim())
+                    .putString("ntfy_server", sAddr)
+                    .putString("ntfy_topic", sTopic)
                     .apply();
             loadNtfy();
             lastCmdSince = System.currentTimeMillis() / 1000;

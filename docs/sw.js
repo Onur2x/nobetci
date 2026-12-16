@@ -1,4 +1,4 @@
-const CACHE = 'nobetci-v4';
+const CACHE = 'nobetci-v5';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', function (e) {

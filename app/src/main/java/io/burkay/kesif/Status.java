@@ -36,7 +36,7 @@ public final class Status {
             o.put("wifiOn", wifiConnected(c));
             o.put("net", netOnline(c));
             File base = Store.chooseBase(c);
-            o.put("used", Store.sizeOf(new File(base, "park")) + Store.sizeOf(new File(base, "video")) + Store.sizeOf(new File(base, "foto")));
+            o.put("used", Store.sizeOf(new File(base, "park")) + Store.sizeOf(new File(base, "video")) + Store.sizeOf(new File(base, "foto")) + Store.sizeOf(new File(base, "sur")));
             o.put("loc", base.getAbsolutePath().contains("emulated") || base.getAbsolutePath().startsWith("/mnt")
                     ? "dahili" : "SD");
             o.put("locPath", base.getAbsolutePath());
@@ -48,6 +48,7 @@ public final class Status {
             o.put("mobNet", "");
             o.put("park", c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
                     .getBoolean(SentinelService.PREF_AUTO, false));
+            o.put("dash", SentinelService.dashcam);
             o.put("apark", c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
                     .getBoolean("auto_park", false));
             o.put("akuLow", c.getSharedPreferences("ayar", Context.MODE_PRIVATE)

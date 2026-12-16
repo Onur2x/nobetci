@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
     private Button sentryBtn;
     private Button storageBtn;
     private Button parkBtn;
+    private Button dashBtn;
     private Button autoParkBtn;
     private Button akuBtn;
     private Button nightBtn;
@@ -210,6 +211,8 @@ public class MainActivity extends Activity {
         }
         // Park nobeti aciksa servisi garanti et
         if (prefs.getBoolean(SentinelService.PREF_AUTO, false)) {
+            // Surus kaydi acik kalmissa flag'i geri yukle (servis yeni surecteyse)
+            if (prefs.getBoolean("dash_on", false)) SentinelService.dashcam = true;
             SentinelService.start(this);
         }
     }
@@ -295,16 +298,50 @@ public class MainActivity extends Activity {
 
     private void togglePark() {
         boolean auto = prefs.getBoolean(SentinelService.PREF_AUTO, false);
-        if (auto) {
+        if (auto && SentinelService.dashcam) {
+            // Surus kaydindan park nobetine gec: hareket algilama geri gelir
+            SentinelService.dashcam = false;
+            prefs.edit().putBoolean("dash_on", false).apply();
+            setStatus("Surus kaydindan park nobetine gecildi. Hareket algilama aktif.");
+        } else if (auto) {
             SentinelService.stop(this);
             prefs.edit().putBoolean(SentinelService.PREF_AUTO, false).apply();
             setStatus("Park nobeti durduruldu.");
         } else {
             stopAll(); // onizlemeyi birak, kamerayi park nobetine devret
+            SentinelService.dashcam = false;
+            prefs.edit().putBoolean("dash_on", false).apply();
             SentinelService.start(this);
             prefs.edit().putBoolean(SentinelService.PREF_AUTO, true).apply();
             setStatus("Park nobeti acik (ekransiz kayit). Araci birakabilirsin.");
         }
+        setParkBtnLook();
+        setDashBtnLook();
+        refreshTiles();
+        sendStatusNow();
+    }
+
+    private void toggleDash() {
+        boolean auto = prefs.getBoolean(SentinelService.PREF_AUTO, false);
+        if (SentinelService.dashcam) {
+            SentinelService.stop(this);
+            prefs.edit().putBoolean(SentinelService.PREF_AUTO, false).apply();
+            prefs.edit().putBoolean("dash_on", false).apply();
+            setStatus("Surus kaydi durduruldu.");
+        } else if (auto) {
+            // Park modundan surus kaydina gec: bildirim/hareket kapanir, kayit sur dizinine
+            SentinelService.dashcam = true;
+            prefs.edit().putBoolean("dash_on", true).apply();
+            setStatus("Park modundan surus kaydina gecildi (bildirimler kapali).");
+        } else {
+            stopAll();
+            SentinelService.dashcam = true;
+            prefs.edit().putBoolean("dash_on", true).apply();
+            SentinelService.start(this);
+            prefs.edit().putBoolean(SentinelService.PREF_AUTO, true).apply();
+            setStatus("Surus kaydi acik: 4 kamera surekli kayitta, bildirim yok.");
+        }
+        setDashBtnLook();
         setParkBtnLook();
         refreshTiles();
         sendStatusNow();
@@ -713,6 +750,11 @@ public class MainActivity extends Activity {
         Button videoBtn = Ui.button(this, "Video 10sn", 12f);
         colNobet.addView(videoBtn, block(0, 0, 0, 6));
 
+        dashBtn = Ui.button(this, "", 12f);
+        dashBtn.setPadding(Ui.dp(this, 10), Ui.dp(this, 11), Ui.dp(this, 10), Ui.dp(this, 11));
+        setDashBtnLook();
+        colNobet.addView(dashBtn, block(0, 0, 0, 6));
+
         sectionLabel(colNobet, "HASSASIYET");
         sensBar = new SeekBar(this);
         sensBar.setMax(100);
@@ -876,6 +918,7 @@ public class MainActivity extends Activity {
         videoBtn.setOnClickListener(v -> startVideo(-1, 10));
         storageBtn.setOnClickListener(v -> cycleStorage());
         parkBtn.setOnClickListener(v -> togglePark());
+        dashBtn.setOnClickListener(v -> toggleDash());
         autoParkBtn.setOnClickListener(v -> {
             boolean on = !prefs.getBoolean("auto_park", false);
             prefs.edit().putBoolean("auto_park", on).apply();
@@ -1097,8 +1140,20 @@ public class MainActivity extends Activity {
     private void setParkBtnLook() {
         if (parkBtn == null) return;
         boolean on = prefs.getBoolean(SentinelService.PREF_AUTO, false);
-        parkBtn.setText(on ? "PARK NOBETI: ACIK" : "Park nobeti: kapali");
-        Ui.setToggle(parkBtn, this, on, Ui.PARK);
+        if (on && SentinelService.dashcam) {
+            parkBtn.setText("PARK: surus kaydinda");
+            Ui.setToggle(parkBtn, this, false, Ui.PARK);
+        } else {
+            parkBtn.setText(on ? "PARK NOBETI: ACIK" : "Park nobeti: kapali");
+            Ui.setToggle(parkBtn, this, on, Ui.PARK);
+        }
+    }
+
+    private void setDashBtnLook() {
+        if (dashBtn == null) return;
+        boolean on = SentinelService.dashcam;
+        dashBtn.setText(on ? "SURUS KAYDI: ACIK" : "Surus kaydi: kapali");
+        Ui.setToggle(dashBtn, this, on, Ui.REC);
     }
 
     private void setAutoParkBtnLook() {

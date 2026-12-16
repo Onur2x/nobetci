@@ -120,8 +120,10 @@
 <header>
   <h1><span id="dot" class="dot"></span> Burkay Nobetci</h1>
   <div class="row">
-    <input id="topic" placeholder="ntfy konu adi" autocapitalize="off" />
-    <button id="save">Kaydet</button>
+    <span id="topicLbl" style="flex:1;min-width:0;background:var(--card);border:1px solid var(--line);
+      border-radius:10px;padding:10px 12px;font-size:13px;color:var(--muted);
+      overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+    <button id="copyBtn" class="ghost">Kopyala</button>
     <button id="refresh" class="ghost">↻</button>
   </div>
   <div class="hint" id="hint">Konu ve sunucu (https://ntfy.sh) sabittir, <b>elle giriş gerekmez</b>; araçtaki uygulamayla aynı konuyu kullanır. Bildirim için: telefonda ntfy uygulamasını kurup <b>nobetci-brky-8k3v7q</b> konusuna abone ol.</div>
@@ -135,6 +137,10 @@
     <span class="sb">Menzil <b id="stRange">—</b></span>
     <span class="sb">Süre <b id="stUp">—</b></span>
     <span class="sb">Nöbetçi <b id="stSentry">—</b></span>
+    <span class="sb">Park <b id="stPark">—</b></span>
+    <span class="sb">Oto park <b id="stApark">—</b></span>
+    <span class="sb">12V koruma <b id="stAku">—</b></span>
+    <span class="sb">Sürüş <b id="stDash">—</b></span>
   </div>
 </header>
 <main>
@@ -170,7 +176,10 @@
       <button id="recBtn">Kayıt al</button>
     </div>
     <div class="recbar" style="margin-top:8px">
+      <button id="liveBtn" class="ghost" style="flex:1.4;background:var(--card2);color:var(--text)">Canlı izle</button>
       <button id="fotoBtn" class="ghost" style="flex:1;background:var(--card2);color:var(--text)">Foto al</button>
+    </div>
+    <div class="recbar" style="margin-top:8px">
       <button id="updBtn" class="ghost" style="flex:1;background:var(--card2);color:var(--text)">Güncelle</button>
       <button id="diagBtn" class="ghost" style="flex:1;background:var(--card2);color:var(--text)">Tanı / Log</button>
     </div>
@@ -222,17 +231,13 @@ function topic(){
   return (t && t.trim()) ? t : DEF_TOPIC;
 }
 
-$('#topic').value = topic();
-$('#save').onclick = () => {
-  let t = $('#topic').value.trim().replace(/[^A-Za-z0-9_-]/g,'');
-  if(!t) t = DEF_TOPIC;
-  $('#topic').value = t;
-  localStorage.setItem('topic', t);
-  allItems = []; selectedCam = null;
-  sinceSec = Math.floor(Date.now()/1000) - 3600;
-  FEED.innerHTML = '';
-  renderRadar();
-  poll();
+$('#topicLbl').textContent = 'ntfy konu: ' + topic();
+$('#copyBtn').onclick = () => {
+  try{
+    navigator.clipboard.writeText(topic());
+    $('#copyBtn').textContent = 'Kopyalandı';
+    setTimeout(() => { $('#copyBtn').textContent = 'Kopyala'; }, 1500);
+  }catch(e){}
 };
 $('#refresh').onclick = () => poll();
 $('#lightbox').onclick = () => { $('#lightbox').style.display='none'; };
@@ -304,6 +309,8 @@ function renderStatus(){
     $('#stUp').textContent='—'; $('#stSentry').textContent='—';
     $('#stSoc').textContent='—'; $('#stAux').textContent='—';
     $('#stRange').textContent='—'; $('#stMob').textContent='—';
+    $('#stPark').textContent='—'; $('#stApark').textContent='—';
+    $('#stAku').textContent='—'; $('#stDash').textContent='—';
     return;
   }
   const age = o._time ? (Date.now()/1000 - o._time) : 9999;
@@ -325,6 +332,12 @@ function renderStatus(){
   $('#stSoc').textContent = (o.soc != null && o.soc >= 0) ? (o.soc + '%') : '—';
   $('#stAux').textContent = (o.aux != null && o.aux > 0) ? (o.aux.toFixed(1) + ' V') : '—';
   $('#stRange').textContent = (o.range != null && o.range >= 0) ? (o.range + ' km') : '—';
+
+  // park / koruma durumlari
+  $('#stPark').textContent = o.park ? 'açık' : 'kapalı';
+  $('#stApark').textContent = o.apark ? 'açık' : 'kapalı';
+  $('#stAku').textContent = o.akuLow ? 'durakladı' : (o.akuGuard ? 'açık' : 'kapalı');
+  $('#stDash').textContent = o.dash ? 'kayıtta' : 'kapalı';
 
   if(o.rec){
     $('#recHint').textContent = 'Kayıt sürüyor: ' + camTr(o.recCam) + '…';
@@ -435,6 +448,21 @@ $('#fotoBtn').onclick = async () => {
     setTimeout(() => poll(), 4000);
   }catch(err){
     $('#recHint').textContent = 'Foto isteği gönderilemedi: ' + err.message;
+  }finally{
+    setTimeout(() => { btn.disabled = false; }, 3000);
+  }
+};
+
+$('#liveBtn').onclick = async () => {
+  const cam = $('#recCam').value;
+  const sec = Math.max(10, parseInt($('#recSec').value, 10) || 15);
+  const btn = $('#liveBtn');
+  btn.disabled = true;
+  try{
+    await sendCmd({cmd:'live', cam, sec});
+    $('#recHint').textContent = 'Canlı akış istendi: ' + cam + ' · ' + sec + ' sn (kareler ~3 sn arayla düşer)';
+  }catch(err){
+    $('#recHint').textContent = 'Canlı akış gönderilemedi: ' + err.message;
   }finally{
     setTimeout(() => { btn.disabled = false; }, 3000);
   }

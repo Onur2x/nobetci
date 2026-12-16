@@ -46,6 +46,12 @@ public class SentinelService extends Service {
 
     /** Ekran kapaninca oto baslatildi (KeepAliveService); ekran acilinca durur. */
     public static volatile boolean autoStartedByScreen = false;
+    /**
+     * Surus kaydi (dashcam) modu: ayni surekli kayit motoru, ama hareket
+     * algilama/bildirim yok; kayitler 'sur' dizinine sur_ on ekiyle yazilir.
+     * Ekran kapaninca (arac kapaniyor) park moduna geri duser.
+     */
+    public static volatile boolean dashcam = false;
     /** 12V aku esikleri: altinda park duraklar, duzelince watchdog devam ettirir. */
     public static final double AKU_LOW_V = 11.8;
     public static final double AKU_RESUME_V = 12.3;
@@ -149,7 +155,8 @@ public class SentinelService extends Service {
                 // 12V aku korumasi: voltaj kritikse akuyu korumak icin kaydi duraklat.
                 // Ayarlardan kapatilabilir (aku_guard); kapatilmissa bekleme durumu temizlenir.
                 SharedPreferences pr = getSharedPreferences("ayar", Context.MODE_PRIVATE);
-                if (pr.getBoolean("aku_guard", true)) {
+                // Surus sirasinda sarj oluyor zaten; aku korumasi yalniz park modunda.
+                if (!dashcam && pr.getBoolean("aku_guard", true)) {
                     double aku = Vehicle.auxVolt(this);
                     if (aku > 0 && aku < AKU_LOW_V) {
                         log("aku dusuk: " + String.format(Locale.US, "%.1fV", aku) + " -> park duraklatildi");
@@ -170,7 +177,8 @@ public class SentinelService extends Service {
                     Thread.sleep(3000);
                     continue;
                 }
-                File dir = Store.sub(this, "park");
+                File dir = Store.sub(this, dashcam ? "sur" : "park");
+                String pfx = dashcam ? "sur_" : "park_";
                 long segStart = System.currentTimeMillis();
                 String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date(segStart));
                 SurfaceRecorder[] recs = new SurfaceRecorder[cams.length];
@@ -178,7 +186,7 @@ public class SentinelService extends Service {
                 long lastRepair = System.currentTimeMillis();
                 for (int ch = 1; ch <= cams.length; ch++) {
                     try {
-                        File f = new File(dir, "park_" + cams[ch - 1] + "_" + stamp + ".mp4");
+                        File f = new File(dir, pfx + cams[ch - 1] + "_" + stamp + ".mp4");
                         SurfaceRecorder r = new SurfaceRecorder(f, W, H, FPS, BITRATE);
                         SurfaceTexture st = r.start();
                         if (st == null) {
@@ -210,6 +218,7 @@ public class SentinelService extends Service {
                         Thread.sleep(1800);
                     } catch (InterruptedException ignored) {
                     }
+                    if (!dashcam) { // surus kaydinda hareket algilama + canli kanit yok
                     // Her kameradan gercek (ekransiz GL) JPEG al + hareket algila
                     for (int ch = 1; ch <= cams.length; ch++) {
                         if (recs[ch - 1] == null) continue;
@@ -234,6 +243,7 @@ public class SentinelService extends Service {
                             pushPhoto(bjf, cams[3], "canli");
                         }
                     }
+                    } // !dashcam (hareket + canli kanit)
                 }
                 int motionIdx = 0;
                 long lastMotionMs = 0;
@@ -270,9 +280,9 @@ public class SentinelService extends Service {
                                 if (recs[i].frames() >= 3) continue;
                                 log("kanal " + (i + 1) + " bos, yeniden baglaniyor");
                                 try {
-                                    File f2 = new File(dir, "park_" + cams[i] + "_" + stamp + "_r.mp4");
+                                    File f2 = new File(dir, pfx + cams[i] + "_" + stamp + "_r.mp4");
                                     recs[i].stop();
-                                    File f = new File(dir, "park_" + cams[i] + "_" + stamp + ".mp4");
+                                    File f = new File(dir, pfx + cams[i] + "_" + stamp + ".mp4");
                                     if (f.exists() && f.length() < 64 * 1024) f.delete();
                                     SurfaceRecorder r = new SurfaceRecorder(f2, W, H, FPS, BITRATE);
                                     SurfaceTexture st = r.start();
@@ -290,7 +300,7 @@ public class SentinelService extends Service {
                         }
                         // Segment ici surekli hareket kontrolu: siradaki kamerayi tara.
                         // Boylece segmentin ortasinda gelen kisi de yakalanir.
-                        if (nowMs - lastMotionMs > 1500) {
+                        if (!dashcam && nowMs - lastMotionMs > 1500) {
                             lastMotionMs = nowMs;
                             for (int k = 0; k < cams.length; k++) {
                                 motionIdx = (motionIdx + 1) % cams.length;
@@ -341,7 +351,7 @@ public class SentinelService extends Service {
                 }
                 StringBuilder sizes = new StringBuilder("boyutlar:");
                 for (int ch = 1; ch <= cams.length; ch++) {
-                    File f = new File(dir, "park_" + cams[ch - 1] + "_" + stamp + ".mp4");
+                    File f = new File(dir, pfx + cams[ch - 1] + "_" + stamp + ".mp4");
                     sizes.append(' ').append(cams[ch - 1]).append('=')
                             .append(f.exists() ? (f.length() / 1024) + "KB" : "yok");
                 }
@@ -466,7 +476,7 @@ public class SentinelService extends Service {
     }
 
     private void log(String s) {        try {
-            File dir = Store.sub(this, "park");
+            File dir = Store.sub(this, dashcam ? "sur" : "park");
             File f = new File(dir, "log.txt");
             if (f.length() > 256 * 1024) f.delete();
             java.io.FileOutputStream fos = new java.io.FileOutputStream(f, true);
@@ -497,8 +507,10 @@ public class SentinelService extends Service {
                 ? new Notification.Builder(this, CHAN)
                 : new Notification.Builder(this);
         b.setSmallIcon(android.R.drawable.ic_menu_camera)
-                .setContentTitle("Park nobeti kayit aliyor")
-                .setContentText("Arac kapali olsa da kameralar kayitta")
+                .setContentTitle(dashcam ? "Surus kaydi aliyor" : "Park nobeti kayit aliyor")
+                .setContentText(dashcam
+                        ? "4 kamera surekli kayitta (dashcam)"
+                        : "Arac kapali olsa da kameralar kayitta")
                 .setOngoing(true)
                 .setContentIntent(pi);
         return b.build();

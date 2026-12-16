@@ -68,6 +68,12 @@ public class KeepAliveService extends Service {
                 public void onReceive(Context c, Intent i) {
                     SharedPreferences p = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
                     if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
+                        // Surus kaydi acikken ekran kapandi = arac kapaniyor:
+                        // dashcam'i kapat, servis park moduna donsun (hareket algilama acilir).
+                        if (SentinelService.dashcam) {
+                            SentinelService.dashcam = false;
+                            p.edit().putBoolean("dash_on", false).apply();
+                        }
                         if (p.getBoolean("auto_park", false)
                                 && !p.getBoolean(SentinelService.PREF_AUTO, false)) {
                             if (pendingAutoPark != null) h.removeCallbacks(pendingAutoPark);

@@ -25,6 +25,8 @@ public class ServiceWatchdog extends BroadcastReceiver {
         try {
             SharedPreferences p = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
             if (p.getBoolean(SentinelService.PREF_AUTO, false)) {
+                // Surus kaydi acik kalmissa flag'i geri yukle (yeni surecte static alan sifirlanir)
+                SentinelService.dashcam = p.getBoolean("dash_on", false);
                 if (!p.getBoolean("aku_guard", true)) {
                     // Aku korumasi ayarlardan kapatildi: bekleme durumunu temizle ve baslat.
                     if (p.getBoolean("aku_low", false)) p.edit().putBoolean("aku_low", false).apply();

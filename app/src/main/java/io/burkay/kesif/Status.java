@@ -52,6 +52,10 @@ public final class Status {
                     .getBoolean("auto_park", false));
             o.put("akuLow", c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
                     .getBoolean("aku_low", false));
+            o.put("akuGuard", c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
+                    .getBoolean("aku_guard", true));
+            o.put("nightAdapt", c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
+                    .getBoolean("night_adapt", true));
             o.put("ts", System.currentTimeMillis() / 1000);
             return o.toString();
         } catch (Throwable t) {

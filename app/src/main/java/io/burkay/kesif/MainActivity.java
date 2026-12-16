@@ -689,6 +689,10 @@ public class MainActivity extends Activity {
         Button adbBtn = Ui.button(this, "ADB yardimci", 12f);
         left.addView(adbBtn, block(0, 0, 0, 6));
 
+        // Ayarlar (genis)
+        Button setBtn = Ui.button(this, "AYARLAR", 12f);
+        left.addView(setBtn, block(0, 0, 0, 6));
+
         // Alt bosluk: kolonu esit dagit
         View filler = new View(this);
         left.addView(filler, new LinearLayout.LayoutParams(1, 0, 1f));
@@ -818,6 +822,7 @@ public class MainActivity extends Activity {
         zoneBtn.setOnClickListener(v -> showZoneEditor());
         updateBtn.setOnClickListener(v -> doUpdate());
         adbBtn.setOnClickListener(v -> adbMenu());
+        setBtn.setOnClickListener(v -> showSettings());
         korumaBtn.setOnClickListener(v -> {
             boolean ok = Protection.enable(this);
             updateKorumaBtn();
@@ -1272,6 +1277,101 @@ public class MainActivity extends Activity {
         Ui.setToggle(cell, this, on, Ui.GOOD);
     }
 
+    // ================= AYARLAR PANELI =================
+
+    private void showSettings() {
+        final AlertDialog[] holder = new AlertDialog[1];
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(Ui.dp(this, 18), Ui.dp(this, 8), Ui.dp(this, 18), Ui.dp(this, 4));
+
+        wrap.addView(settingRow("Oto park",
+                "Ekran 90 sn kapali kalirsa park nobeti baslar, acilinca durur.",
+                "auto_park", false, Ui.ACCENT), margin(0, 0, 0, 6));
+        wrap.addView(settingRow("Aku korumasi",
+                "12V " + SentinelService.AKU_LOW_V + "V altina duserse kayit durur, akuyu korur.",
+                "aku_guard", true, Ui.GOOD), margin(0, 0, 0, 6));
+        wrap.addView(settingRow("Gece esigi",
+                "Karanlik karelerde hareket esigi otomatik yukselir (yanlis alarm azalir).",
+                "night_adapt", true, Ui.GOOD), margin(0, 0, 0, 6));
+
+        // Bolge satiri: sec dugmesi bolge editorunu acar
+        LinearLayout zoneRow = new LinearLayout(this);
+        zoneRow.setOrientation(LinearLayout.HORIZONTAL);
+        zoneRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        LinearLayout zt = new LinearLayout(this);
+        zt.setOrientation(LinearLayout.VERTICAL);
+        zt.addView(Ui.text(this, "Hareket bolgeleri", 12f, Ui.TEXT, true));
+        TextView zd = Ui.text(this, "Yanlis alarm azaltmak icin 3x3 bolge secimi.", 9f, Ui.MUTED, false);
+        zd.setMaxLines(2);
+        zt.addView(zd);
+        zoneRow.addView(zt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button zb = Ui.button(this, "SEC", 10f);
+        zb.setOnClickListener(v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            showZoneEditor();
+        });
+        LinearLayout.LayoutParams zlp = new LinearLayout.LayoutParams(Ui.dp(this, 86), ViewGroup.LayoutParams.WRAP_CONTENT);
+        zlp.setMargins(Ui.dp(this, 10), 0, 0, 0);
+        zoneRow.addView(zb, zlp);
+        wrap.addView(zoneRow, margin(0, 0, 0, 2));
+
+        holder[0] = new AlertDialog.Builder(this)
+                .setTitle("Ayarlar")
+                .setView(wrap)
+                .setPositiveButton("Tamam", (d, w) -> setStatus("Ayarlar kaydedildi."))
+                .show();
+    }
+
+    /** Ayar satiri: baslik + aciklama + ac/kapa dugmesi. */
+    private View settingRow(String title, String desc, final String key, boolean def, int color) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        LinearLayout txt = new LinearLayout(this);
+        txt.setOrientation(LinearLayout.VERTICAL);
+        txt.addView(Ui.text(this, title, 12f, Ui.TEXT, true));
+        TextView d = Ui.text(this, desc, 9f, Ui.MUTED, false);
+        d.setMaxLines(2);
+        txt.addView(d);
+        row.addView(txt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final boolean[] on = {prefs.getBoolean(key, def)};
+        Button t = Ui.button(this, "", 10f);
+        Runnable look = () -> {
+            t.setText(on[0] ? "ACIK" : "KAPALI");
+            Ui.setToggle(t, this, on[0], color);
+        };
+        look.run();
+        t.setOnClickListener(v -> {
+            on[0] = !on[0];
+            prefs.edit().putBoolean(key, on[0]).apply();
+            look.run();
+            afterSettingChange(key, on[0]);
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 86), ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(Ui.dp(this, 10), 0, 0, 0);
+        row.addView(t, lp);
+        return row;
+    }
+
+    /** Ayar degisince yan etkiler. */
+    private void afterSettingChange(String key, boolean on) {
+        if ("auto_park".equals(key)) {
+            setAutoParkBtnLook();
+            setStatus(on ? "Oto park acildi." : "Oto park kapatildi.");
+            sendStatusNow();
+        } else if ("aku_guard".equals(key)) {
+            if (!on) {
+                // Koruma kapatildi: bekleme durumunu temizle, park nobeti devam etsin.
+                prefs.edit().putBoolean("aku_low", false).apply();
+                if (prefs.getBoolean(SentinelService.PREF_AUTO, false)) SentinelService.start(this);
+            }
+            setStatus(on ? "Aku korumasi acildi." : "Aku korumasi kapatildi.");
+        } else if ("night_adapt".equals(key)) {
+            setStatus(on ? "Gece esigi acildi." : "Gece esigi kapatildi.");
+        }
+    }
+
     private void sampleAndDetect() {
         if (!started) return;
         double worst = 0;
@@ -1297,7 +1397,7 @@ public class MainActivity extends Activity {
                 worstLuma = lu;
             }
         }
-        double th = threshold() * Motion.nightFactor(worstLuma);
+        double th = threshold() * (Motion.nightOn(this) ? Motion.nightFactor(worstLuma) : 1.0);
         if (worst > th) {
             long now = System.currentTimeMillis();
             if (now - lastEventMs > 30000) {

@@ -147,14 +147,20 @@ public class SentinelService extends Service {
         while (running) {
             try {
                 // 12V aku korumasi: voltaj kritikse akuyu korumak icin kaydi duraklat.
-                double aku = Vehicle.auxVolt(this);
-                if (aku > 0 && aku < AKU_LOW_V) {
-                    log("aku dusuk: " + String.format(Locale.US, "%.1fV", aku) + " -> park duraklatildi");
-                    getSharedPreferences("ayar", Context.MODE_PRIVATE).edit().putBoolean("aku_low", true).apply();
-                    warnAku(aku);
-                    running = false;
-                    stopSelf();
-                    return;
+                // Ayarlardan kapatilabilir (aku_guard); kapatilmissa bekleme durumu temizlenir.
+                SharedPreferences pr = getSharedPreferences("ayar", Context.MODE_PRIVATE);
+                if (pr.getBoolean("aku_guard", true)) {
+                    double aku = Vehicle.auxVolt(this);
+                    if (aku > 0 && aku < AKU_LOW_V) {
+                        log("aku dusuk: " + String.format(Locale.US, "%.1fV", aku) + " -> park duraklatildi");
+                        pr.edit().putBoolean("aku_low", true).apply();
+                        warnAku(aku);
+                        running = false;
+                        stopSelf();
+                        return;
+                    }
+                } else if (pr.getBoolean("aku_low", false)) {
+                    pr.edit().putBoolean("aku_low", false).apply();
                 }
                 boolean awake = Mcu.ensureAwake(this);
                 boolean open = Cam.ensureOpen();
@@ -387,7 +393,7 @@ public class SentinelService extends Service {
 
         double d = Motion.diffZoned(prev, tiny, Motion.zoneMask(this));
         long now = System.currentTimeMillis();
-        double nf = Motion.nightFactor(Motion.meanLuma(tiny));
+        double nf = Motion.nightOn(this) ? Motion.nightFactor(Motion.meanLuma(tiny)) : 1.0;
         double th = motionThreshold() * nf;
         String reason = "skor=" + String.format(Locale.US, "%.3f", d)
                 + "/esik=" + String.format(Locale.US, "%.3f", th)

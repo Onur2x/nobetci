@@ -25,8 +25,12 @@ public class ServiceWatchdog extends BroadcastReceiver {
         try {
             SharedPreferences p = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
             if (p.getBoolean(SentinelService.PREF_AUTO, false)) {
-                // Aku korumasi: voltaj hala dusukse baslatma; duzeldiyse devam et.
-                if (p.getBoolean("aku_low", false)) {
+                if (!p.getBoolean("aku_guard", true)) {
+                    // Aku korumasi ayarlardan kapatildi: bekleme durumunu temizle ve baslat.
+                    if (p.getBoolean("aku_low", false)) p.edit().putBoolean("aku_low", false).apply();
+                    SentinelService.start(c);
+                } else if (p.getBoolean("aku_low", false)) {
+                    // Aku korumasi: voltaj hala dusukse baslatma; duzeldiyse devam et.
                     double v = Vehicle.auxVolt(c);
                     if (v > 0 && v < SentinelService.AKU_RESUME_V) {
                         // hala dusuk: bekleme durumunda kal

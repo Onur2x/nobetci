@@ -52,6 +52,15 @@ public final class Motion {
         return 1.7 - (luma - 20) * (0.7 / 40.0);
     }
 
+    /** Gece esigi ayari acik mi? (pref night_adapt, varsayilan acik) */
+    public static boolean nightOn(Context c) {
+        try {
+            return c.getSharedPreferences("ayar", Context.MODE_PRIVATE).getBoolean("night_adapt", true);
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
     /** Bolge maskeli fark skoru (0..1). Kapali bolgeler hesaba katilmaz. */
     public static double diffZoned(Bitmap a, Bitmap b, int mask) {
         if (a == null || b == null) return 0;

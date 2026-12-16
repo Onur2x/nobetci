@@ -114,6 +114,26 @@
     border-radius:10px;padding:9px 8px;font-size:13px;flex:1;min-width:0}
   .recbar button{background:var(--danger);color:#fff}
   .recbar button:disabled{opacity:.5}
+
+  /* sekmeler */
+  .tabbar{display:flex;gap:6px;padding:2px 14px 10px}
+  .tab{flex:1;padding:10px 6px;border:1px solid var(--line);border-radius:12px;
+       background:var(--card2);color:var(--muted);font-weight:700;font-size:13px}
+  .tab.act{background:var(--accent);color:#04160d;border-color:var(--accent)}
+  .panel{display:none;flex-direction:column;gap:10px}
+  .panel.act{display:flex}
+  .pcard{background:var(--card);border:1px solid var(--line);border-radius:14px;
+         padding:12px;display:flex;flex-direction:column;gap:10px;margin:0 14px}
+  .phead{font-size:11px;font-weight:700;color:var(--muted);
+         text-transform:uppercase;letter-spacing:.08em}
+  .bigtgl{padding:16px 12px;border-radius:12px;border:1px solid var(--line);
+          background:var(--card2);color:var(--muted);font-weight:700;font-size:15px}
+  .bigtgl.on{background:var(--accent);color:#04160d;border-color:var(--accent)}
+  .pgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .tgl{padding:14px 10px;border-radius:12px;border:1px solid var(--line);
+       background:var(--card2);color:var(--muted);font-weight:600;font-size:13px}
+  .tgl.on{background:var(--accent);color:#04160d;border-color:var(--accent)}
+  .tgl.warn{background:var(--warn);color:#241800;border-color:var(--warn)}
 </style>
 </head>
 <body>
@@ -143,7 +163,14 @@
     <span class="sb">Sürüş <b id="stDash">—</b></span>
   </div>
 </header>
+<div class="tabbar">
+  <button class="tab act" data-tab="nobet">Nöbet</button>
+  <button class="tab" data-tab="park">Park</button>
+  <button class="tab" data-tab="ayar">Ayarlar</button>
+</div>
+<div style="padding:0 14px 8px"><div class="hint" id="recHint">“Kayıt al” seçili kameranın kaydını araçta başlatır.</div></div>
 <main>
+ <div id="tab-nobet" class="panel act">
   <section class="radarCard">
     <div class="rhead"><span>Araç radarı</span><span id="rstat">—</span></div>
     <div class="radar" id="radar">
@@ -179,7 +206,32 @@
       <button id="liveBtn" class="ghost" style="flex:1.4;background:var(--card2);color:var(--text)">Canlı izle</button>
       <button id="fotoBtn" class="ghost" style="flex:1;background:var(--card2);color:var(--text)">Foto al</button>
     </div>
-    <div class="recbar" style="margin-top:8px">
+  </section>
+
+  <div id="feed">
+    <div class="empty" id="empty">Bu konuda henüz olay yok.<br/>Araçtaki nöbetçiyi aç ve hareket dene.</div>
+  </div>
+ </div>
+
+ <div id="tab-park" class="panel">
+  <section class="pcard">
+    <div class="phead">Park kontrolü</div>
+    <button id="pkPark" class="bigtgl">Park nöbeti: —</button>
+    <div class="pgrid">
+      <button id="pkApark" class="tgl">Oto park: —</button>
+      <button id="pkAku" class="tgl">12V koruma: —</button>
+      <button id="pkNight" class="tgl">Gece eşiği: —</button>
+      <button id="pkDash" class="tgl">Sürüş kaydı: —</button>
+    </div>
+    <div class="hint" id="pkStat">Araç durumu bekleniyor…</div>
+    <div class="hint">Düğme basınca komut araca gider; araç yanıtı gelince durum tazelenir. Sürüş kaydı açıkken bildirimler susar, ekran kapanınca park nöbetine döner.</div>
+  </section>
+ </div>
+
+ <div id="tab-ayar" class="panel">
+  <section class="pcard">
+    <div class="phead">Sistem</div>
+    <div class="recbar" style="margin-top:0">
       <button id="updBtn" class="ghost" style="flex:1;background:var(--card2);color:var(--text)">Güncelle</button>
       <button id="diagBtn" class="ghost" style="flex:1;background:var(--card2);color:var(--text)">Tanı / Log</button>
     </div>
@@ -202,15 +254,11 @@
       <button id="setupBtn" class="ghost" style="flex:1;background:var(--accent);color:#04160d">Kurulum / Koruma aç</button>
       <button id="adbBtn" class="ghost" style="flex:1;background:var(--card2);color:var(--text)">ADB kurulum</button>
     </div>
-    <div class="hint" id="recHint">“Kayıt al” seçili kameranın kaydını araçta başlatır.</div>
     <pre id="diagBox" style="display:none;white-space:pre-wrap;font-size:11px;
       background:#0b1220;border:1px solid var(--line);border-radius:10px;
       padding:8px;max-height:45vh;overflow:auto;color:var(--muted);margin:8px 0 0"></pre>
   </section>
-
-  <div id="feed">
-    <div class="empty" id="empty">Bu konuda henüz olay yok.<br/>Araçtaki nöbetçiyi aç ve hareket dene.</div>
-  </div>
+ </div>
 </main>
 <div class="lightbox" id="lightbox"><img id="lightimg" /></div>
 
@@ -311,6 +359,11 @@ function renderStatus(){
     $('#stRange').textContent='—'; $('#stMob').textContent='—';
     $('#stPark').textContent='—'; $('#stApark').textContent='—';
     $('#stAku').textContent='—'; $('#stDash').textContent='—';
+    ['pkPark','pkApark','pkAku','pkNight','pkDash'].forEach(id => {
+      const b = $('#'+id); b.classList.remove('on','warn');
+      b.textContent = b.textContent.split(':')[0].replace(/[:\s]+$/,'') + ': —';
+    });
+    $('#pkStat').textContent = 'Araç durumu bekleniyor…';
     return;
   }
   const age = o._time ? (Date.now()/1000 - o._time) : 9999;
@@ -338,6 +391,19 @@ function renderStatus(){
   $('#stApark').textContent = o.apark ? 'açık' : 'kapalı';
   $('#stAku').textContent = o.akuLow ? 'durakladı' : (o.akuGuard ? 'açık' : 'kapalı');
   $('#stDash').textContent = o.dash ? 'kayıtta' : 'kapalı';
+
+  // PARK sekmesi dugmeleri
+  setTgl($('#pkPark'), o.park ? 'PARK NOBETI: AÇIK' : 'Park nöbeti: kapalı', o.park);
+  setTgl($('#pkApark'), o.apark ? 'OTO PARK: AÇIK' : 'Oto park: kapalı', o.apark);
+  if (o.akuLow) { setTglWarn($('#pkAku'), '12V KORUMA: DURAKLADI'); }
+  else { setTgl($('#pkAku'), o.akuGuard ? '12V KORUMA: AÇIK' : '12V koruma: kapalı', o.akuGuard); }
+  setTgl($('#pkNight'), o.nightAdapt ? 'GECE EŞİĞİ: AÇIK' : 'Gece eşiği: kapalı', o.nightAdapt);
+  setTgl($('#pkDash'), o.dash ? 'SÜRÜŞ KAYDI: AÇIK' : 'Sürüş kaydı: kapalı', o.dash);
+  $('#pkStat').textContent = 'Nöbetçi: ' + (o.sentry ? 'açık' : 'kapalı')
+    + ' · Sürüş: ' + (o.dash ? 'kayıtta' : 'kapalı')
+    + ' · Batarya: ' + ((o.soc != null && o.soc >= 0) ? (o.soc + '%') : '—')
+    + ' · 12V: ' + ((o.aux != null && o.aux > 0) ? (o.aux.toFixed(1) + ' V') : '—')
+    + ' · Menzil: ' + ((o.range != null && o.range >= 0) ? (o.range + ' km') : '—');
 
   if(o.rec){
     $('#recHint').textContent = 'Kayıt sürüyor: ' + camTr(o.recCam) + '…';
@@ -655,6 +721,61 @@ function renderFeed(){
 }
 
 function esc(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+/* ---- PARK sekmesi dugmeleri ---- */
+function setTgl(btn, text, on){
+  btn.textContent = text;
+  btn.classList.toggle('on', !!on);
+  btn.classList.remove('warn');
+}
+function setTglWarn(btn, text){
+  btn.textContent = text;
+  btn.classList.remove('on');
+  btn.classList.add('warn');
+}
+$('#pkPark').onclick = () => {
+  const o = latestStatus();
+  sendCmd({cmd:'park', on: !(o && o.park)}).then(
+    () => { $('#recHint').textContent = 'Park komutu gönderildi…'; },
+    err => { $('#recHint').textContent = 'Gönderilemedi: ' + err.message; });
+};
+$('#pkApark').onclick = () => {
+  const o = latestStatus();
+  sendCmd({cmd:'set', key:'auto_park', value: !(o && o.apark)}).then(
+    () => { $('#recHint').textContent = 'Oto park ayarı gönderildi…'; },
+    err => { $('#recHint').textContent = 'Gönderilemedi: ' + err.message; });
+};
+$('#pkAku').onclick = () => {
+  const o = latestStatus();
+  sendCmd({cmd:'set', key:'aku_guard', value: !(o && o.akuGuard)}).then(
+    () => { $('#recHint').textContent = '12V koruma ayarı gönderildi…'; },
+    err => { $('#recHint').textContent = 'Gönderilemedi: ' + err.message; });
+};
+$('#pkNight').onclick = () => {
+  const o = latestStatus();
+  sendCmd({cmd:'set', key:'night_adapt', value: !(o && o.nightAdapt)}).then(
+    () => { $('#recHint').textContent = 'Gece eşiği ayarı gönderildi…'; },
+    err => { $('#recHint').textContent = 'Gönderilemedi: ' + err.message; });
+};
+$('#pkDash').onclick = () => {
+  const o = latestStatus();
+  sendCmd({cmd:'dash', on: !(o && o.dash)}).then(
+    () => { $('#recHint').textContent = 'Sürüş kaydı komutu gönderildi…'; },
+    err => { $('#recHint').textContent = 'Gönderilemedi: ' + err.message; });
+};
+
+/* ---- sekmeler ---- */
+function showTab(t){
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('act', b.dataset.tab === t));
+  ['nobet','park','ayar'].forEach(n => $('#tab-'+n).classList.toggle('act', n === t));
+  try{ localStorage.setItem('pwa_tab', t); }catch(e){}
+}
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+(function(){
+  let t = 'nobet';
+  try{ t = localStorage.getItem('pwa_tab') || 'nobet'; }catch(e){}
+  showTab(['nobet','park','ayar'].includes(t) ? t : 'nobet');
+})();
 
 if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').catch(()=>{}); }
 startStream();

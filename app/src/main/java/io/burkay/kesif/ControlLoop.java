@@ -2,6 +2,7 @@ package io.burkay.kesif;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.util.Log;
 
 import org.json.JSONObject;
@@ -199,6 +200,58 @@ public final class ControlLoop {
                 } catch (Throwable ignored) {
                 }
             }).start();
+        } else if ("park".equals(cmd)) {
+            // Uzaktan park nobeti ac/kapa (PWA PARK sekmesi)
+            boolean on = cj.optBoolean("on", false);
+            SharedPreferences pr = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
+            if (on) {
+                SentinelService.dashcam = false;
+                pr.edit().putBoolean(SentinelService.PREF_AUTO, true)
+                        .putBoolean("dash_on", false).apply();
+                SentinelService.start(c);
+            } else {
+                pr.edit().putBoolean(SentinelService.PREF_AUTO, false)
+                        .putBoolean("dash_on", false).apply();
+                SentinelService.stop(c);
+            }
+            sendStatus();
+        } else if ("dash".equals(cmd)) {
+            // Uzaktan surus kaydi ac/kapa (PWA)
+            boolean on = cj.optBoolean("on", false);
+            SharedPreferences pr = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
+            if (on) {
+                SentinelService.dashcam = true;
+                pr.edit().putBoolean(SentinelService.PREF_AUTO, true)
+                        .putBoolean("dash_on", true).apply();
+                SentinelService.start(c);
+            } else {
+                SentinelService.dashcam = false;
+                pr.edit().putBoolean(SentinelService.PREF_AUTO, false)
+                        .putBoolean("dash_on", false).apply();
+                SentinelService.stop(c);
+            }
+            sendStatus();
+        } else if ("set".equals(cmd)) {
+            // Uzaktan ayar degistir: auto_park / aku_guard / night_adapt
+            String key = cj.optString("key", "");
+            boolean val = cj.optBoolean("value", false);
+            SharedPreferences pr = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
+            if ("auto_park".equals(key)) {
+                pr.edit().putBoolean("auto_park", val).apply();
+            } else if ("aku_guard".equals(key)) {
+                pr.edit().putBoolean("aku_guard", val).apply();
+                if (!val) {
+                    // Korumayi kapat: voltaj bekleme durumu temizle, park varsa devam ettir
+                    pr.edit().putBoolean("aku_low", false).apply();
+                    if (pr.getBoolean(SentinelService.PREF_AUTO, false)
+                            && !SentinelService.dashcam) {
+                        SentinelService.start(c);
+                    }
+                }
+            } else if ("night_adapt".equals(key)) {
+                pr.edit().putBoolean("night_adapt", val).apply();
+            }
+            sendStatus();
         }
         lastCmdId = idNum;
     }

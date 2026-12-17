@@ -81,6 +81,8 @@ public class MainActivity extends Activity {
     private Button nightBtn;
     private Button diskBtn;
     private Button korumaBtn;
+    private Button aiBtn;
+    private Button alarmBtn;
     private Button tabNobet;
     private Button tabPark;
     private Button tabAyar;
@@ -831,7 +833,26 @@ public class MainActivity extends Activity {
         Button saveBtn = Ui.button(this, "Kaydet", 12f);
         colAyar.addView(saveBtn, block(0, 0, 0, 8));
 
+        sectionLabel(colAyar, "BYD HESABI");
+        final EditText bydUserEdit = Ui.input(this, "BYD e-posta", 10f);
+        colAyar.addView(bydUserEdit, block(0, 0, 0, 6));
+        final EditText bydPassEdit = Ui.input(this, "BYD parola", 10f);
+        bydPassEdit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        colAyar.addView(bydPassEdit, block(0, 0, 0, 6));
+        final EditText bydPinEdit = Ui.input(this, "BYD kontrol PIN", 10f);
+        bydPinEdit.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        colAyar.addView(bydPinEdit, block(0, 0, 0, 6));
+        bydUserEdit.setText(prefs.getString("byd_user", ""));
+        bydPassEdit.setText(prefs.getString("byd_pass", ""));
+        bydPinEdit.setText(prefs.getString("byd_pin", ""));
+        Button bydSaveBtn = Ui.button(this, "Kaydet", 12f);
+        colAyar.addView(bydSaveBtn, block(0, 0, 0, 8));
+
         sectionLabel(colAyar, "SISTEM");
+        aiBtn = Ui.button(this, "", 11f);
+        colAyar.addView(aiBtn, block(0, 0, 0, 6));
+        alarmBtn = Ui.button(this, "", 11f);
+        colAyar.addView(alarmBtn, block(0, 0, 0, 6));
         korumaBtn = Ui.button(this, "", 11f);
         colAyar.addView(korumaBtn, block(0, 0, 0, 6));
         Button adbBtn = Ui.button(this, "ADB yardimci", 12f);
@@ -958,6 +979,26 @@ public class MainActivity extends Activity {
         });
         updateStorageBtn();
         updateKorumaBtn();
+        setAiBtnLook();
+        setAlarmBtnLook();
+        aiBtn.setOnClickListener(v -> {
+            boolean on = !prefs.getBoolean("ai_filter", true);
+            prefs.edit().putBoolean("ai_filter", on).apply();
+            setAiBtnLook();
+            setStatus(on
+                    ? "AI filtresi acik: insan/arac yoksa bildirim bastirilir."
+                    : "AI filtresi kapali: her hareket bildirilir.");
+            sendStatusNow();
+        });
+        alarmBtn.setOnClickListener(v -> {
+            boolean on = !prefs.getBoolean("alarm", false);
+            prefs.edit().putBoolean("alarm", on).apply();
+            setAlarmBtnLook();
+            setStatus(on
+                    ? "Caydirici alarm acik: hareket olayinda arac sasiyi/korna calar (BYD hesabi gerekli)."
+                    : "Caydirici alarm kapali.");
+            sendStatusNow();
+        });
         saveBtn.setOnClickListener(v -> {
             String sAddr = serverEdit.getText().toString().trim();
             String sTopic = topicEdit.getText().toString().trim();
@@ -972,6 +1013,15 @@ public class MainActivity extends Activity {
             sendStatusNow();
             setStatus("Kaydedildi. ntfy=" + (ntfy.configured() ? "acik" : "kapali")
                     + " | kayit: " + Store.describe(this));
+        });
+        bydSaveBtn.setOnClickListener(v -> {
+            prefs.edit()
+                    .putString("byd_user", bydUserEdit.getText().toString().trim())
+                    .putString("byd_pass", bydPassEdit.getText().toString())
+                    .putString("byd_pin", bydPinEdit.getText().toString().trim())
+                    .apply();
+            setStatus("byd kaydedildi");
+            sendStatusNow();
         });
     }
 
@@ -1175,6 +1225,20 @@ public class MainActivity extends Activity {
         boolean on = prefs.getBoolean("night_adapt", true);
         nightBtn.setText(on ? "GECE ESIGI: ACIK" : "Gece esigi: kapali");
         Ui.setToggle(nightBtn, this, on, Ui.GOOD);
+    }
+
+    private void setAiBtnLook() {
+        if (aiBtn == null) return;
+        boolean on = prefs.getBoolean("ai_filter", true);
+        aiBtn.setText(on ? "AI FILTRESI: ACIK" : "AI filtresi: kapali");
+        Ui.setToggle(aiBtn, this, on, Ui.GOOD);
+    }
+
+    private void setAlarmBtnLook() {
+        if (alarmBtn == null) return;
+        boolean on = prefs.getBoolean("alarm", false);
+        alarmBtn.setText(on ? "CAYDIRICI ALARM: ACIK" : "Caydirici alarm: kapali");
+        Ui.setToggle(alarmBtn, this, on, Ui.REC);
     }
 
     /** Sekme degistirir: ilgili kolonu gosterir, sekme dugmelerini isaretler. */
@@ -1608,6 +1672,21 @@ public class MainActivity extends Activity {
                 } catch (Throwable ignored) {
                 }
             }
+            // AI insan/arac filtresi: hedef yoksa uzak bildirim + yerel bildirim bastirilir.
+            boolean allow = true;
+            try {
+                if (saved != null && Ai.enabled(MainActivity.this)) {
+                    String v = Ai.verdict(MainActivity.this, saved);
+                    if (v != null && v.isEmpty()) {
+                        allow = false;
+                        setStatus("AI: insan/arac yok, bildirim bastirildi (" + cam + ")");
+                    } else if (v != null) {
+                        setStatus("AI: " + v + " (" + cam + ")");
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            if (!allow) return;
             if (ntfy != null && ntfy.configured()) {
                 String when = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
                 String cap = "OLAY #" + ev + " | cam=" + cam + " | " + reason + " | " + when;
@@ -1737,6 +1816,12 @@ public class MainActivity extends Activity {
         super.onResume();
         visible = true;
         AppState.activityVisible = true;
+        // Uzaktan (PWA) degistirilmis olabilecek ayar dugmelerini tazele
+        setAiBtnLook();
+        setAlarmBtnLook();
+        setAkuBtnLook();
+        setNightBtnLook();
+        if (autoParkBtn != null) setAutoParkBtnLook();
     }
 
     @Override

@@ -493,7 +493,45 @@ public class SentinelService extends Service {
             segEventMs = now;
             File olay = new File(dir, "olay_" + cam + "_" + stamp + "_" + now + ".jpg");
             if (!jpg.renameTo(olay)) olay = jpg;
+            // AI insan/arac filtresi: hedef yoksa bildirim + alarm + olay videosu bastirilir;
+            // kanit fotografi yine diskte kalir. Model yuklenemezse (null) filtre uygulanmaz.
+            boolean allow = true;
+            try {
+                if (Ai.enabled(this)) {
+                    String v = Ai.verdict(this, olay);
+                    if (v != null) {
+                        if (v.isEmpty()) {
+                            allow = false;
+                            log("AI: insan/arac yok, bildirim bastirildi (" + cam + ")");
+                        } else {
+                            log("AI: " + v + " (" + cam + ")");
+                        }
+                    }
+                }
+            } catch (Throwable t) {
+                android.util.Log.d("Sentinel", "ai filtre hata: " + t);
+            }
+            if (!allow) {
+                segEventCam = null;
+                segEventMs = 0;
+                return;
+            }
             pushPhoto(olay, cam, reason, true);
+            try {
+                SharedPreferences ap = getSharedPreferences("ayar", Context.MODE_PRIVATE);
+                if (ap.getBoolean("alarm", false)) {
+                    final Context ac = getApplicationContext();
+                    new Thread(() -> {
+                        try {
+                            Byd.command(ac, "find_car");
+                        } catch (Throwable t) {
+                            android.util.Log.d("Sentinel", "byd alarm hata: " + t);
+                        }
+                    }).start();
+                }
+            } catch (Throwable t) {
+                android.util.Log.d("Sentinel", "byd alarm hata: " + t);
+            }
         } else {
             jpg.delete();
         }

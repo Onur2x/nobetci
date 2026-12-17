@@ -224,6 +224,11 @@
       <button id="pkNight" class="tgl">Gece eşiği: —</button>
       <button id="pkDash" class="tgl">Sürüş kaydı: —</button>
       <button id="pkHq" class="tgl">Kayıt 720p: —</button>
+      <button id="pkLock" class="tgl">Kilit: —</button>
+      <button id="pkClime" class="tgl">Klima: —</button>
+      <button id="pkLoc" class="tgl">Konum al</button>
+      <button id="pkAlarm" class="tgl">Alarm: —</button>
+      <button id="pkAi" class="tgl">AI filtresi: —</button>
     </div>
     <div class="hint" id="pkStat">Araç durumu bekleniyor…</div>
     <div class="hint">Düğme basınca komut araca gider; araç yanıtı gelince durum tazelenir. Sürüş kaydı açıkken bildirimler susar, ekran kapanınca park nöbetine döner.</div>
@@ -349,6 +354,8 @@ function fmtUp(sec){
   return s+'sn';
 }
 
+let bydLockOn = false, bydClimeOn = false;
+
 function renderStatus(){
   const o = latestStatus();
   const dot = $('#stDot'), txt = $('#stTxt');
@@ -361,7 +368,7 @@ function renderStatus(){
     $('#stRange').textContent='—'; $('#stMob').textContent='—';
     $('#stPark').textContent='—'; $('#stApark').textContent='—';
     $('#stAku').textContent='—'; $('#stDash').textContent='—';
-    ['pkPark','pkApark','pkAku','pkNight','pkDash','pkHq'].forEach(id => {
+    ['pkPark','pkApark','pkAku','pkNight','pkDash','pkHq','pkLock','pkClime','pkAlarm','pkAi'].forEach(id => {
       const b = $('#'+id); b.classList.remove('on','warn');
       b.textContent = b.textContent.split(':')[0].replace(/[:\s]+$/,'') + ': —';
     });
@@ -402,6 +409,17 @@ function renderStatus(){
   setTgl($('#pkNight'), o.nightAdapt ? 'GECE EŞİĞİ: AÇIK' : 'Gece eşiği: kapalı', o.nightAdapt);
   setTgl($('#pkDash'), o.dash ? 'SÜRÜŞ KAYDI: AÇIK' : 'Sürüş kaydı: kapalı', o.dash);
   setTgl($('#pkHq'), o.hq ? 'KAYIT 720P: AÇIK' : 'Kayıt 720p: kapalı', o.hq);
+  setTgl($('#pkAlarm'), o.alarm ? 'ALARM: AÇIK' : 'Alarm: kapalı', o.alarm);
+  setTgl($('#pkAi'), o.ai ? 'AI FİLTRESİ: AÇIK' : 'AI filtresi: kapalı', o.ai);
+  if(o.byd){
+    setTgl($('#pkLock'), bydLockOn ? 'KİLİT: KİLİTLİ' : 'Kilit: açık', bydLockOn);
+    setTgl($('#pkClime'), bydClimeOn ? 'KLİMA: AÇIK' : 'Klima: kapalı', bydClimeOn);
+    setTgl($('#pkLoc'), 'Konum al', false);
+  } else {
+    setTgl($('#pkLock'), 'Kilit: —', false);
+    setTgl($('#pkClime'), 'Klima: —', false);
+    setTgl($('#pkLoc'), 'Konum al', false);
+  }
   $('#pkStat').textContent = 'Nöbetçi: ' + (o.sentry ? 'açık' : 'kapalı')
     + ' · Sürüş: ' + (o.dash ? 'kayıtta' : 'kapalı')
     + ' · Batarya: ' + ((o.soc != null && o.soc >= 0) ? (o.soc + '%') : '—')
@@ -771,6 +789,43 @@ $('#pkHq').onclick = () => {
   const o = latestStatus();
   sendCmd({cmd:'set', key:'hq', value: !(o && o.hq)}).then(
     () => { $('#recHint').textContent = 'Kayıt kalitesi ayarı gönderildi…'; },
+    err => { $('#recHint').textContent = 'Gönderilemedi: ' + err.message; });
+};
+$('#pkLock').onclick = () => {
+  const o = latestStatus();
+  if(!(o && o.byd)){ $('#recHint').textContent = 'BYD hesabı ayarlı değil.'; return; }
+  bydLockOn = !bydLockOn;
+  const act = bydLockOn ? 'lock' : 'unlock';
+  sendCmd({cmd:'byd', action: act}).then(
+    () => { $('#recHint').textContent = 'BYD ' + (bydLockOn ? 'kilit' : 'kilit açma') + ' komutu gönderildi…'; renderStatus(); },
+    err => { bydLockOn = !bydLockOn; $('#recHint').textContent = 'Gönderilemedi: ' + err.message; });
+};
+$('#pkClime').onclick = () => {
+  const o = latestStatus();
+  if(!(o && o.byd)){ $('#recHint').textContent = 'BYD hesabı ayarlı değil.'; return; }
+  bydClimeOn = !bydClimeOn;
+  const act = bydClimeOn ? 'climate_on' : 'climate_off';
+  sendCmd({cmd:'byd', action: act}).then(
+    () => { $('#recHint').textContent = 'BYD klima komutu gönderildi…'; renderStatus(); },
+    err => { bydClimeOn = !bydClimeOn; $('#recHint').textContent = 'Gönderilemedi: ' + err.message; });
+};
+$('#pkLoc').onclick = () => {
+  const o = latestStatus();
+  if(!(o && o.byd)){ $('#recHint').textContent = 'BYD hesabı ayarlı değil.'; return; }
+  sendCmd({cmd:'byd', action:'locate'}).then(
+    () => { $('#recHint').textContent = 'Konum isteniyor…'; },
+    err => { $('#recHint').textContent = 'Gönderilemedi: ' + err.message; });
+};
+$('#pkAlarm').onclick = () => {
+  const o = latestStatus();
+  sendCmd({cmd:'set', key:'alarm', value: !(o && o.alarm)}).then(
+    () => { $('#recHint').textContent = 'Alarm ayarı gönderildi (BYD hesabı gerekli)…'; },
+    err => { $('#recHint').textContent = 'Gönderilemedi: ' + err.message; });
+};
+$('#pkAi').onclick = () => {
+  const o = latestStatus();
+  sendCmd({cmd:'set', key:'ai_filter', value: !(o && o.ai)}).then(
+    () => { $('#recHint').textContent = 'AI filtresi ayarı gönderildi…'; },
     err => { $('#recHint').textContent = 'Gönderilemedi: ' + err.message; });
 };
 

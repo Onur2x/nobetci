@@ -59,6 +59,12 @@ public final class Status {
                     .getBoolean("night_adapt", true));
             o.put("hq", c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
                     .getBoolean("hq", true));
+            o.put("byd", !c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
+                    .getString("byd_user", "").isEmpty());
+            o.put("alarm", c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
+                    .getBoolean("alarm", false));
+            o.put("ai", c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
+                    .getBoolean("ai_filter", true));
             o.put("ts", System.currentTimeMillis() / 1000);
             return o.toString();
         } catch (Throwable t) {

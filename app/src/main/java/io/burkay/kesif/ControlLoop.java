@@ -231,13 +231,38 @@ public final class ControlLoop {
                 SentinelService.stop(c);
             }
             sendStatus();
+        } else if ("byd".equals(cmd)) {
+            // BYD bulut API: locate / lock / unlock / climate_on / climate_off / find_car / vin
+            final String action = cj.optString("action", "");
+            final Context cc = c;
+            new Thread(() -> {
+                String res;
+                try {
+                    if ("locate".equals(action)) {
+                        res = Byd.locate(cc);
+                    } else if ("vin".equals(action)) {
+                        res = Byd.vin(cc);
+                    } else {
+                        res = Byd.command(cc, action);
+                    }
+                } catch (Throwable bt) {
+                    res = "hata: " + bt;
+                }
+                try {
+                    Ntfy.sendRaw(server(cc), topic(cc), "BYD", res);
+                } catch (Throwable ignored) {
+                }
+                sendStatus();
+            }).start();
         } else if ("set".equals(cmd)) {
-            // Uzaktan ayar degistir: auto_park / aku_guard / night_adapt / hq
+            // Uzaktan ayar degistir: auto_park / aku_guard / night_adapt / hq / alarm
             String key = cj.optString("key", "");
             boolean val = cj.optBoolean("value", false);
             SharedPreferences pr = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
             if ("auto_park".equals(key)) {
                 pr.edit().putBoolean("auto_park", val).apply();
+            } else if ("alarm".equals(key)) {
+                pr.edit().putBoolean("alarm", val).apply();
             } else if ("aku_guard".equals(key)) {
                 pr.edit().putBoolean("aku_guard", val).apply();
                 if (!val) {
@@ -252,6 +277,8 @@ public final class ControlLoop {
                 pr.edit().putBoolean("night_adapt", val).apply();
             } else if ("hq".equals(key)) {
                 pr.edit().putBoolean("hq", val).apply();
+            } else if ("ai_filter".equals(key)) {
+                pr.edit().putBoolean("ai_filter", val).apply();
             }
             sendStatus();
         }

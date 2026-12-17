@@ -33,6 +33,7 @@
     font-size:13px;color:var(--muted)}
   .card .title{color:var(--text);font-weight:600;font-size:14px}
   .card img{width:100%;display:block;background:#000;max-height:70vh;object-fit:contain;cursor:zoom-in}
+  .card video{width:100%;display:block;background:#000;max-height:70vh;border-radius:10px}
   .card .msg{padding:10px 12px;font-size:13px;color:var(--muted);white-space:pre-wrap}
   .empty{color:var(--muted);text-align:center;padding:40px 16px;font-size:14px;line-height:1.5}
   .hint{font-size:11px;color:var(--muted);margin-top:6px;line-height:1.5}
@@ -222,6 +223,7 @@
       <button id="pkAku" class="tgl">12V koruma: —</button>
       <button id="pkNight" class="tgl">Gece eşiği: —</button>
       <button id="pkDash" class="tgl">Sürüş kaydı: —</button>
+      <button id="pkHq" class="tgl">Kayıt 720p: —</button>
     </div>
     <div class="hint" id="pkStat">Araç durumu bekleniyor…</div>
     <div class="hint">Düğme basınca komut araca gider; araç yanıtı gelince durum tazelenir. Sürüş kaydı açıkken bildirimler susar, ekran kapanınca park nöbetine döner.</div>
@@ -359,7 +361,7 @@ function renderStatus(){
     $('#stRange').textContent='—'; $('#stMob').textContent='—';
     $('#stPark').textContent='—'; $('#stApark').textContent='—';
     $('#stAku').textContent='—'; $('#stDash').textContent='—';
-    ['pkPark','pkApark','pkAku','pkNight','pkDash'].forEach(id => {
+    ['pkPark','pkApark','pkAku','pkNight','pkDash','pkHq'].forEach(id => {
       const b = $('#'+id); b.classList.remove('on','warn');
       b.textContent = b.textContent.split(':')[0].replace(/[:\s]+$/,'') + ': —';
     });
@@ -399,6 +401,7 @@ function renderStatus(){
   else { setTgl($('#pkAku'), o.akuGuard ? '12V KORUMA: AÇIK' : '12V koruma: kapalı', o.akuGuard); }
   setTgl($('#pkNight'), o.nightAdapt ? 'GECE EŞİĞİ: AÇIK' : 'Gece eşiği: kapalı', o.nightAdapt);
   setTgl($('#pkDash'), o.dash ? 'SÜRÜŞ KAYDI: AÇIK' : 'Sürüş kaydı: kapalı', o.dash);
+  setTgl($('#pkHq'), o.hq ? 'KAYIT 720P: AÇIK' : 'Kayıt 720p: kapalı', o.hq);
   $('#pkStat').textContent = 'Nöbetçi: ' + (o.sentry ? 'açık' : 'kapalı')
     + ' · Sürüş: ' + (o.dash ? 'kayıtta' : 'kapalı')
     + ' · Batarya: ' + ((o.soc != null && o.soc >= 0) ? (o.soc + '%') : '—')
@@ -708,12 +711,13 @@ function renderFeed(){
     card.className = 'card';
     const att = it.attachment;
     const imgUrl = att && att.url ? att.url : null;
+    const isVid = !!imgUrl && /\.mp4(\?|$)/i.test(imgUrl);
     card.innerHTML = `
       <div class="head"><span class="title">${esc(cam)}</span><span>${fmtFull(it.time)}</span></div>
-      ${imgUrl ? `<img src="${imgUrl}" loading="lazy" />` : ''}
+      ${imgUrl ? (isVid ? `<video src="${imgUrl}" controls preload="metadata"></video>` : `<img src="${imgUrl}" loading="lazy" />`) : ''}
       ${it.message ? `<div class="msg">${esc(it.message)}</div>` : ''}
     `;
-    if(imgUrl){
+    if(imgUrl && !isVid){
       card.querySelector('img').onclick = () => openImg(imgUrl);
     }
     FEED.appendChild(card);
@@ -761,6 +765,12 @@ $('#pkDash').onclick = () => {
   const o = latestStatus();
   sendCmd({cmd:'dash', on: !(o && o.dash)}).then(
     () => { $('#recHint').textContent = 'Sürüş kaydı komutu gönderildi…'; },
+    err => { $('#recHint').textContent = 'Gönderilemedi: ' + err.message; });
+};
+$('#pkHq').onclick = () => {
+  const o = latestStatus();
+  sendCmd({cmd:'set', key:'hq', value: !(o && o.hq)}).then(
+    () => { $('#recHint').textContent = 'Kayıt kalitesi ayarı gönderildi…'; },
     err => { $('#recHint').textContent = 'Gönderilemedi: ' + err.message; });
 };
 

@@ -36,9 +36,15 @@ public final class SurfaceRecorder {
     private Thread drain;
     private long lastPts = 0;
     private volatile long frameCount = 0;
+    private SurfaceTexture tex;
 
     public long frames() {
         return frameCount;
+    }
+
+    /** start() ile acilan yuzey dokusu (AVM'ye baglamak icin). */
+    public SurfaceTexture texture() {
+        return tex;
     }
 
     public SurfaceRecorder(File file, int width, int height, int fps, int bitrate) {
@@ -75,6 +81,7 @@ public final class SurfaceRecorder {
 
             bridge = new GlBridge(inputSurface, width, height);
             SurfaceTexture st = bridge.start();
+            tex = st;
             bridge.enable();
             return st;
         } catch (Throwable t) {

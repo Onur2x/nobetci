@@ -232,7 +232,7 @@ public final class ControlLoop {
             }
             sendStatus();
         } else if ("set".equals(cmd)) {
-            // Uzaktan ayar degistir: auto_park / aku_guard / night_adapt
+            // Uzaktan ayar degistir: auto_park / aku_guard / night_adapt / hq
             String key = cj.optString("key", "");
             boolean val = cj.optBoolean("value", false);
             SharedPreferences pr = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
@@ -250,6 +250,8 @@ public final class ControlLoop {
                 }
             } else if ("night_adapt".equals(key)) {
                 pr.edit().putBoolean("night_adapt", val).apply();
+            } else if ("hq".equals(key)) {
+                pr.edit().putBoolean("hq", val).apply();
             }
             sendStatus();
         }

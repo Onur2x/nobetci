@@ -57,6 +57,9 @@ public class SentinelService extends Service {
     public static final double AKU_RESUME_V = 12.3;
     private volatile long liveUntilMs = 0;
     private volatile String liveCam = null;
+    /** Bu segmentte hareket olayi yakalandi (kamera adi) + olay ani (video kilibi icin). */
+    private volatile String segEventCam = null;
+    private long segEventMs = 0;
 
     /** Telefondan anlik foto istegi (kanal adi: Arka/Sol/Sag/On). */
     public static void requestFoto(String cam) {
@@ -184,16 +187,16 @@ public class SentinelService extends Service {
                 SurfaceRecorder[] recs = new SurfaceRecorder[cams.length];
                 boolean bound = false;
                 long lastRepair = System.currentTimeMillis();
+                segEventCam = null;
                 for (int ch = 1; ch <= cams.length; ch++) {
                     try {
                         File f = new File(dir, pfx + cams[ch - 1] + "_" + stamp + ".mp4");
-                        SurfaceRecorder r = new SurfaceRecorder(f, W, H, FPS, BITRATE);
-                        SurfaceTexture st = r.start();
-                        if (st == null) {
+                        SurfaceRecorder r = newRec(f);
+                        if (r == null) {
                             log("kanal " + ch + " encoder baslamadi");
                             continue;
                         }
-                        boolean ok = Cam.avm().addTexture(st, ch);
+                        boolean ok = Cam.avm().addTexture(r.texture(), ch);
                         log("kanal " + ch + " addTexture=" + ok);
                         if (ok) {
                             recs[ch - 1] = r;
@@ -284,13 +287,12 @@ public class SentinelService extends Service {
                                     recs[i].stop();
                                     File f = new File(dir, pfx + cams[i] + "_" + stamp + ".mp4");
                                     if (f.exists() && f.length() < 64 * 1024) f.delete();
-                                    SurfaceRecorder r = new SurfaceRecorder(f2, W, H, FPS, BITRATE);
-                                    SurfaceTexture st = r.start();
-                                    if (st != null && Cam.avm().addTexture(st, i + 1)) {
+                                    SurfaceRecorder r = newRec(f2);
+                                    if (r != null && Cam.avm().addTexture(r.texture(), i + 1)) {
                                         recs[i] = r;
                                         repaired = true;
                                     } else {
-                                        r.stop();
+                                        if (r != null) r.stop();
                                         recs[i] = null;
                                     }
                                 } catch (Throwable ignored) {
@@ -357,6 +359,16 @@ public class SentinelService extends Service {
                 }
                 log(sizes.toString());
                 Store.trim(dir);
+                // Olay olduysa segment kapaninca kisa video kilibini yolla (foto aninda gitti).
+                if (!dashcam && segEventCam != null) {
+                    final String evCam = segEventCam;
+                    final String evStamp = stamp;
+                    final File evDir = dir;
+                    final String evPfx = pfx;
+                    final long evOff = Math.max(0, segEventMs - segStart);
+                    segEventCam = null;
+                    new Thread(() -> sendEventVideo(evDir, evPfx, evCam, evStamp, evOff), "ev-vid").start();
+                }
                 log("segment bitti");
             } catch (Throwable t) {
                 log("tur hata: " + t);
@@ -373,6 +385,72 @@ public class SentinelService extends Service {
     private double motionThreshold() {
         int p = getSharedPreferences("ayar", Context.MODE_PRIVATE).getInt("sens", 25);
         return 0.16 - (p / 100.0) * 0.12;
+    }
+
+    /**
+     * Kayitci olusturur: hq ayari aciksa once 720p dener; encoder acilmazsa
+     * 640x360'a duser (bazi cihazlarda yuksek cozunurluk encoder yok).
+     */
+    private SurfaceRecorder newRec(File f) {
+        if (getSharedPreferences("ayar", Context.MODE_PRIVATE).getBoolean("hq", true)) {
+            SurfaceRecorder r = new SurfaceRecorder(f, 1280, 720, 15, 2_000_000);
+            if (r.start() != null) return r;
+            try {
+                r.stop();
+            } catch (Throwable ignored) {
+            }
+            log("720p encoder acilmadi, 360p'e dusuluyor");
+        }
+        SurfaceRecorder r = new SurfaceRecorder(f, W, H, FPS, BITRATE);
+        return r.start() != null ? r : null;
+    }
+
+    /**
+     * Olayin oldugu anin cevresini (~5 sn once + ~15 sn sonra) segmentten
+     * kesip telefona MP4 eki olarak yollar. Foto aninda gider; video segment
+     * kapaninca (en gec ~1 dk sonra) duser. Kesme basarisizsa ve dosya
+     * kucukse tum segment gonderilir (ntfy.sh eki siniri ~15MB).
+     */
+    private void sendEventVideo(File dir, String pfx, String cam, String stamp, long evOffsetMs) {
+        try {
+            File seg = new File(dir, pfx + cam + "_" + stamp + ".mp4");
+            if (!seg.exists() || seg.length() < 64 * 1024) {
+                log("olay video: segment yok/kucuk " + seg.getName());
+                return;
+            }
+            long from = Math.max(0, evOffsetMs - 5000);
+            long to = evOffsetMs + 15000;
+            File clip = new File(dir, "olay_" + cam + "_" + stamp + "_klip.mp4");
+            if (clip.exists()) clip.delete();
+            boolean ok = false;
+            try {
+                ok = Mp4.clip(seg, clip, from, to);
+            } catch (Throwable t) {
+                log("olay video kesme hata: " + t);
+            }
+            File send = null;
+            if (ok && clip.exists() && clip.length() > 32 * 1024) {
+                send = clip;
+            } else {
+                if (clip.exists()) clip.delete();
+                if (seg.length() <= 14L * 1024 * 1024) send = seg;
+            }
+            if (send == null) {
+                log("olay video: gonderilebilir boyut yok, atlandi");
+                return;
+            }
+            SharedPreferences p = getSharedPreferences("ayar", Context.MODE_PRIVATE);
+            String topic = p.getString("ntfy_topic", Ntfy.DEFAULT_TOPIC);
+            if (topic == null || topic.trim().isEmpty()) return;
+            String server = p.getString("ntfy_server", "https://ntfy.sh");
+            Ntfy n = new Ntfy(server, topic);
+            String when = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
+            String r = n.sendVideo(send, cam + " hareket videosu",
+                    cam + " | olay aninin cevresi ~20 sn | " + (send.length() / 1024) + "KB | " + when, 4);
+            log("olay video " + cam + " (" + (send.length() / 1024) + "KB): " + r);
+        } catch (Throwable t) {
+            log("olay video hata: " + t);
+        }
     }
 
     /**
@@ -411,6 +489,8 @@ public class SentinelService extends Service {
         log("hareket " + cam + " " + reason);
         if (d > th && now - lastPushMs > 60000) {
             lastPushMs = now;
+            segEventCam = cam;
+            segEventMs = now;
             File olay = new File(dir, "olay_" + cam + "_" + stamp + "_" + now + ".jpg");
             if (!jpg.renameTo(olay)) olay = jpg;
             pushPhoto(olay, cam, reason, true);

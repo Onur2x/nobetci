@@ -57,6 +57,8 @@ public final class Status {
                     .getBoolean("aku_guard", true));
             o.put("nightAdapt", c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
                     .getBoolean("night_adapt", true));
+            o.put("hq", c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
+                    .getBoolean("hq", true));
             o.put("ts", System.currentTimeMillis() / 1000);
             return o.toString();
         } catch (Throwable t) {

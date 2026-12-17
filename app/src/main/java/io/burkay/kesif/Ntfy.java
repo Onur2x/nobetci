@@ -94,6 +94,41 @@ public final class Ntfy {
         }
     }
 
+    /** Video eki (MP4) gonderir. ntfy.sh eki siniri ~15MB; buyukse cagiran taraf kirmali. */
+    public String sendVideo(File video, String title, String caption, int priority) {
+        if (!configured()) return "konu bos";
+        if (video == null || !video.exists()) return "video yok";
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(server + "/" + topic).openConnection();
+            c.setRequestMethod("PUT");
+            c.setDoOutput(true);
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(120000);
+            c.setRequestProperty("Filename", video.getName());
+            c.setRequestProperty("Title", enc(title));
+            c.setRequestProperty("Message", enc(caption));
+            c.setRequestProperty("Priority", String.valueOf(priority));
+            c.setRequestProperty("Tags", "rotating_light");
+            c.setRequestProperty("Content-Type", "video/mp4");
+            c.setFixedLengthStreamingMode((int) video.length());
+            OutputStream os = c.getOutputStream();
+            FileInputStream fis = new FileInputStream(video);
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = fis.read(buf)) > 0) os.write(buf, 0, n);
+            fis.close();
+            os.close();
+            String r = read(c);
+            int code = c.getResponseCode();
+            return (code >= 200 && code < 300 ? "ok(" + code + ") " : "HTTP " + code + " ") + r;
+        } catch (Throwable t) {
+            return "hata: " + t;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
     private String read(HttpURLConnection c) throws Exception {
         InputStream is;
         try {

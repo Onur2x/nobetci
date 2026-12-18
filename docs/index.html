@@ -20,7 +20,24 @@
     --shadow:0 14px 34px -14px rgba(0,0,0,.6);
     --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
     --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --header-bg:rgba(7,12,20,.82); --tab-bg:rgba(8,13,22,.9);
+    --radar-bg:linear-gradient(180deg,#111d2f 0%,#0c1523 100%);
+    --diag-bg:#060b13;
   }
+  :root[data-theme="light"]{
+    --bg:#f3f6fb; --card:#ffffff; --card2:#eef2f9; --card3:#e3e9f3;
+    --line:rgba(15,25,45,.10); --line2:rgba(15,25,45,.18);
+    --text:#0f1b2d; --muted:#55657e; --dim:#7b8aa1;
+    --accent:#12a86a; --accent-ink:#ffffff;
+    --shadow:0 12px 28px -16px rgba(15,30,60,.35);
+    --header-bg:rgba(243,246,251,.86); --tab-bg:rgba(243,246,251,.92);
+    --radar-bg:linear-gradient(180deg,#ffffff,#f2f6fc);
+    --diag-bg:#eef2f9;
+  }
+  :root[data-theme="light"] body{background:var(--bg)}
+  :root[data-theme="light"] .radar .cam .lbl{color:#eef3fb}
+  :root[data-theme="light"] .radar .cam .meta{color:#8ea0bb}
+  :root[data-theme="light"] .lightbox{background:rgba(10,15,25,.92)}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;background:var(--bg);color:var(--text);
     font-family:var(--font);font-size:15px;line-height:1.4;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
@@ -40,7 +57,7 @@
 
   /* ================= ust bar ================= */
   header{position:sticky;top:0;z-index:20;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;
-    background:rgba(7,12,20,.82);backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%);
+    background:var(--header-bg);backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%);
     border-bottom:1px solid var(--line)}
   .brand{display:flex;align-items:center;gap:11px;margin-bottom:10px}
   .logo{position:relative;flex:0 0 38px;width:38px;height:38px;border-radius:12px;
@@ -95,7 +112,7 @@
 
   /* ---- radar karti ---- */
   .radarCard{position:relative;overflow:hidden;padding:14px;border-radius:22px;border:1px solid var(--line);
-    background:linear-gradient(180deg,#111d2f 0%,#0c1523 100%);box-shadow:var(--shadow)}
+    background:var(--radar-bg);box-shadow:var(--shadow)}
   .radarCard::before{content:"";position:absolute;left:0;right:0;top:0;height:1px;
     background:linear-gradient(90deg,transparent,rgba(255,255,255,.10),transparent)}
   .rhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;
@@ -171,11 +188,14 @@
   .card{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:var(--shadow);
     animation:rise .25s ease}
   @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-  .card .head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:11px 14px;font-size:12px;color:var(--muted)}
-  .card .title{color:var(--text);font-weight:650;font-size:13.5px;display:flex;align-items:center;gap:8px;min-width:0}
+  .card .head{display:flex;align-items:center;gap:8px;padding:11px 14px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+  .card .title{color:var(--text);font-weight:650;font-size:13.5px;display:flex;align-items:center;gap:8px;min-width:0;flex:1}
   .card .title::before{content:"";flex:0 0 8px;width:8px;height:8px;border-radius:50%;background:var(--accent);
     box-shadow:0 0 8px rgba(47,208,138,.6)}
-  .card .head > span:last-child{font-family:var(--mono);font-size:10.5px;color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .card .time{font-family:var(--mono);font-size:10.5px;color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .card .tools{display:flex;gap:5px;flex:0 0 auto}
+  .card .tools:empty{display:none}
+  .card .tools button{padding:4px 8px;font-size:10.5px;border-radius:8px;background:var(--card2);border:1px solid var(--line);color:var(--muted);box-shadow:none;font-weight:600}
   .card img{width:100%;display:block;background:#000;max-height:70vh;object-fit:contain;cursor:zoom-in}
   .card video{width:100%;display:block;background:#000;max-height:70vh}
   .card .msg{padding:10px 14px 12px;font-size:12.5px;color:var(--muted);white-space:pre-wrap;line-height:1.5;border-top:1px solid var(--line)}
@@ -215,13 +235,13 @@
     box-shadow:0 10px 22px -12px rgba(47,208,138,.7)}
   .btn-danger{background:linear-gradient(180deg,#ff5b69,#e63a49);color:#fff;font-weight:650}
   .diag{display:none;white-space:pre-wrap;font-size:10.5px;font-family:var(--mono);line-height:1.55;
-    background:#060b13;border:1px solid var(--line);border-radius:12px;padding:10px 12px;
+    background:var(--diag-bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;
     max-height:45vh;overflow:auto;color:var(--muted);margin:0}
 
   /* ---- alt sekme cubugu ---- */
   .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;gap:6px;
     padding:8px 14px calc(8px + env(safe-area-inset-bottom));
-    background:rgba(8,13,22,.9);backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%);
+    background:var(--tab-bg);backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%);
     border-top:1px solid var(--line)}
   .tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
     background:none;border:0;border-radius:14px;padding:8px 4px 7px;color:var(--dim);font-weight:600;font-size:10.5px;
@@ -237,6 +257,57 @@
   .lightbox::after{content:"\00D7";position:absolute;top:calc(14px + env(safe-area-inset-top));right:16px;
     width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.10);color:#fff;
     font-size:22px;line-height:36px;text-align:center;pointer-events:none}
+
+  /* ---- yeni bilesenler ---- */
+  .conn .spin{width:11px;height:11px;border-radius:50%;border:2px solid rgba(128,150,180,.25);border-top-color:var(--warn);
+    animation:spin .8s linear infinite;display:none;flex:0 0 11px}
+  .conn.recon .spin{display:inline-block}
+  .conn.recon .sdot{display:none}
+  .conn.recon #stTxt{color:var(--warn)}
+  #vehSel{flex:0 0 auto;max-width:118px;padding:8px 24px 8px 10px;font-size:11.5px;border-radius:10px;font-family:var(--mono)}
+  .qgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .qitem{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:9px 10px;min-width:0}
+  .qitem small{display:block;font-size:9.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--dim);font-weight:700;margin-bottom:2px}
+  .qitem b{display:block;font-size:12.5px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .seg{display:flex;gap:6px;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:4px}
+  .seg button{flex:1;background:none;color:var(--muted);border:0;padding:8px 6px;font-size:11.5px;border-radius:9px;font-weight:600;box-shadow:none}
+  .seg button.act{background:var(--accent);color:var(--accent-ink)}
+  .inp{width:100%;background:var(--card2);border:1px solid var(--line);color:var(--text);border-radius:11px;
+    padding:10px 11px;font-family:inherit;font-size:12.5px;outline:none;min-width:0}
+  .inp:focus{border-color:var(--accent)}
+  .vehItem{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:11px;background:var(--card2);
+    border:1px solid var(--line);font-size:12px}
+  .vehItem b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+  .vehItem span{color:var(--dim);font-family:var(--mono);font-size:10px;overflow:hidden;text-overflow:ellipsis;max-width:104px;white-space:nowrap}
+  .vehItem span.act{color:var(--accent);font-family:inherit;font-size:10.5px;font-weight:700}
+  .vehItem button{padding:5px 8px;font-size:10.5px;border-radius:8px;background:none;border:1px solid var(--line);color:var(--danger);box-shadow:none;flex:0 0 auto}
+  #vehList{display:flex;flex-direction:column;gap:6px}
+  .ptr{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 10px);z-index:40;width:38px;height:38px;border-radius:50%;
+    background:var(--card2);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;
+    color:var(--accent);opacity:0;pointer-events:none;transition:opacity .18s;transform:translate(-50%,0);
+    box-shadow:0 8px 20px -8px rgba(0,0,0,.5)}
+  .ptr.show{opacity:1}
+  .ptr svg{width:18px;height:18px}
+  .ptr.spin svg{animation:spin .8s linear infinite}
+  .empty button{margin-top:12px;padding:9px 16px;font-size:12.5px;border-radius:11px}
+  .modal{position:fixed;inset:0;background:rgba(3,6,11,.75);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+    display:none;align-items:center;justify-content:center;z-index:70;padding:18px}
+  .modal.show{display:flex}
+  .modal .box{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;max-width:320px;width:100%;
+    display:flex;flex-direction:column;gap:10px;align-items:center;box-shadow:var(--shadow)}
+  .modal canvas{width:220px;height:220px;border-radius:12px;background:#fff;display:block}
+  .modal .mtext{font-family:var(--mono);font-size:11px;color:var(--muted);word-break:break-all;text-align:center}
+  .lock{position:fixed;inset:0;z-index:100;background:var(--bg);display:none;flex-direction:column;align-items:center;
+    justify-content:center;gap:12px;padding:24px;background-image:radial-gradient(700px 360px at 50% 0%, rgba(47,208,138,.10), transparent 60%)}
+  .lock.show{display:flex}
+  .lock .llogo{width:56px;height:56px;border-radius:18px;background:linear-gradient(145deg,#173a2c,#0e2a20);
+    border:1px solid rgba(47,208,138,.35);display:flex;align-items:center;justify-content:center;color:var(--accent);margin-bottom:4px}
+  .lock .llogo svg{width:28px;height:28px}
+  .lock h2{margin:0;font-size:17px;font-weight:700}
+  .lock p{margin:0;font-size:12px;color:var(--muted);text-align:center}
+  .lock input{max-width:200px;text-align:center;letter-spacing:.3em;font-size:18px}
+  .lock .lmsg{font-size:12px;color:var(--danger);min-height:16px}
+  .lock button{min-width:160px}
 
   @media (min-width:560px){
     main{max-width:560px;width:100%;margin:0 auto}
@@ -262,9 +333,10 @@
       <h1>Burkay Nöbetçi</h1>
       <div class="sub">BYD Seal U DM-i · Araç Güvenlik Sistemi</div>
     </div>
-    <div class="conn"><i id="stDot" class="sdot"></i><span id="stTxt">Bağlanıyor…</span></div>
+    <div class="conn"><i id="stDot" class="sdot"></i><span class="spin" id="connSpin"></span><span id="stTxt">Bağlanıyor…</span></div>
   </div>
   <div class="topicrow">
+    <select id="vehSel" aria-label="Araç"></select>
     <span id="topicLbl"></span>
     <button id="copyBtn" class="ghost mini">Kopyala</button>
     <button id="refresh" class="ghost mini" aria-label="Yenile">↻</button>
@@ -332,6 +404,18 @@
     </div>
   </section>
 
+  <section class="pcard">
+    <div class="phead">Bağlantı Kalitesi</div>
+    <div class="qgrid">
+      <div class="qitem"><small>WiFi</small><b id="qWifi">—</b></div>
+      <div class="qitem"><small>Şebeke</small><b id="qMob">—</b></div>
+      <div class="qitem"><small>İnternet</small><b id="qNet">—</b></div>
+      <div class="qitem"><small>Araç verisi</small><b id="qAge">—</b></div>
+      <div class="qitem"><small>Akış</small><b id="qStream">—</b></div>
+      <div class="qitem"><small>Gecikme</small><b id="qLatency">—</b></div>
+    </div>
+  </section>
+
   <div class="feedhead">Olay Akışı</div>
   <div id="feed">
     <div class="empty" id="empty">Bu konuda henüz olay yok.<br/>Araçtaki nöbetçiyi aç ve hareket dene.</div>
@@ -388,8 +472,41 @@
     <pre id="diagBox" class="diag"></pre>
   </section>
   <section class="pcard">
+    <div class="phead">Görünüm</div>
+    <div class="seg" role="group" aria-label="Tema">
+      <button id="themeDark" class="act">Koyu</button>
+      <button id="themeLight">Açık</button>
+      <button id="themeAuto">Sistem</button>
+    </div>
+    <div class="phead" style="margin-top:4px">Ekran Kilidi (PIN)</div>
+    <div class="btnrow">
+      <input id="pinNew" class="inp" type="password" inputmode="numeric" maxlength="8" placeholder="4-8 haneli PIN" autocomplete="off" />
+      <button id="pinSet" class="btn-soft">PIN ayarla</button>
+    </div>
+    <div class="btnrow">
+      <span id="pinState" class="hint" style="flex:1">PIN kapalı</span>
+      <button id="pinClear" class="btn-danger">PIN kaldır</button>
+    </div>
+  </section>
+  <section class="pcard">
+    <div class="phead">Araçlar</div>
+    <div id="vehList"></div>
+    <div class="btnrow">
+      <input id="vehName" class="inp" type="text" maxlength="24" placeholder="Araç adı (örn. Seal U)" autocomplete="off" />
+      <input id="vehTopic" class="inp" type="text" maxlength="64" placeholder="ntfy konu" autocomplete="off" />
+    </div>
+    <div class="btnrow">
+      <button id="vehAdd" class="btn-accent">Araç ekle</button>
+    </div>
+  </section>
+  <section class="pcard">
     <div class="phead">Bildirim</div>
-    <div class="hint" id="hint">Konu ve sunucu (https://ntfy.sh) sabittir, <b>elle giriş gerekmez</b>; araçtaki uygulamayla aynı konuyu kullanır. Bildirim için: telefonda ntfy uygulamasını kurup <b>nobetci-brky-8k3v7q</b> konusuna abone ol.</div>
+    <div class="hint" id="hint"></div>
+    <div class="btnrow">
+      <button id="notifBtn" class="btn-soft">Bildirimleri etkinleştir</button>
+      <button id="qrBtn" class="btn-soft">QR olarak göster</button>
+    </div>
+    <div class="hint" id="notifState"></div>
   </section>
  </div>
 </main>
@@ -420,6 +537,33 @@
 
 <div class="lightbox" id="lightbox"><img id="lightimg" alt="" /></div>
 
+<div class="ptr" id="ptr" aria-hidden="true">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
+</div>
+
+<div class="modal" id="qrModal">
+  <div class="box">
+    <div class="phead">ntfy konusuna abone ol</div>
+    <canvas id="qrCanvas" width="296" height="296"></canvas>
+    <div class="mtext" id="qrText"></div>
+    <button id="qrClose" class="btn-soft">Kapat</button>
+  </div>
+</div>
+
+<div class="lock" id="lock">
+  <div class="llogo" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 2.5l7.2 3v5.8c0 4.6-3.1 8.4-7.2 9.7-4.1-1.3-7.2-5.1-7.2-9.7V5.5l7.2-3z"/>
+      <path d="M8.6 12.1l2.3 2.3 4.5-4.6"/>
+    </svg>
+  </div>
+  <h2>Burkay Nöbetçi</h2>
+  <p>Devam etmek için PIN gir</p>
+  <input id="pinInput" class="inp" type="password" inputmode="numeric" maxlength="8" autocomplete="off" />
+  <div class="lmsg" id="pinMsg"></div>
+  <button id="pinBtn" class="btn-accent">Kilidi aç</button>
+</div>
+
 <script>
 const $ = s => document.querySelector(s);
 const FEED = $('#feed'), EMPTY = $('#empty'), DOT = $('#dot');
@@ -431,11 +575,81 @@ let selectedCam = null;
 const DEF_SERVER = 'https://ntfy.sh';
 const DEF_TOPIC = 'nobetci-brky-8k3v7q';
 
+function VIB(n){ try{ if(navigator.vibrate) navigator.vibrate(n || 10); }catch(e){} }
+
 function server(){ return DEF_SERVER; }
 function topic(){
   const t = localStorage.getItem('topic');
   return (t && t.trim()) ? t : DEF_TOPIC;
 }
+
+/* ---- araclar (coklu arac) ---- */
+function vehicles(){
+  try{
+    const v = JSON.parse(localStorage.getItem('pwa_vehicles') || '[]');
+    if(Array.isArray(v) && v.length) return v;
+  }catch(e){}
+  return [{name:'Seal U', topic: topic(), def:true}];
+}
+function saveVehicles(v){ try{ localStorage.setItem('pwa_vehicles', JSON.stringify(v)); }catch(e){} }
+function activeVeh(){
+  const v = vehicles();
+  let i = parseInt(localStorage.getItem('pwa_vehicle') || '0', 10);
+  if(isNaN(i) || i < 0 || i >= v.length) i = 0;
+  return i;
+}
+function hintText(){
+  const h = $('#hint');
+  if(h) h.innerHTML = 'Konu ve sunucu (https://ntfy.sh) sabittir, <b>elle giriş gerekmez</b>; araçtaki uygulamayla aynı konuyu kullanır. Bildirim için: telefonda ntfy uygulamasını kurup <b>' + esc(topic()) + '</b> konusuna abone ol.';
+}
+function renderVeh(){
+  const v = vehicles(), a = activeVeh();
+  const sel = $('#vehSel');
+  sel.innerHTML = v.map((x, i) => `<option value="${i}">${esc(x.name)}</option>`).join('');
+  sel.value = String(a);
+  const list = $('#vehList');
+  list.innerHTML = v.map((x, i) =>
+    `<div class="vehItem"><b>${esc(x.name)}</b><span>${esc(x.topic)}</span>${i === a ? '<span class="act">aktif</span>' : ''}${x.def ? '' : '<button data-vdel="' + i + '">Sil</button>'}</div>`
+  ).join('');
+  list.querySelectorAll('[data-vdel]').forEach(b => b.onclick = () => {
+    VIB(); delVeh(parseInt(b.dataset.vdel, 10));
+  });
+  hintText();
+}
+function delVeh(i){
+  const v = vehicles();
+  if(i <= 0 || i >= v.length) return;
+  if(!confirm('"' + v[i].name + '" aracı silinsin mi?')) return;
+  let a = activeVeh();
+  v.splice(i, 1);
+  saveVehicles(v);
+  if(a >= i) a--;
+  if(a < 0) a = 0;
+  if(a >= v.length) a = v.length - 1;
+  try{ localStorage.setItem('pwa_vehicle', String(a)); }catch(e){}
+  switchTopic(v[a].topic);
+  renderVeh();
+}
+$('#vehSel').onchange = () => {
+  VIB();
+  const i = parseInt($('#vehSel').value, 10) || 0;
+  try{ localStorage.setItem('pwa_vehicle', String(i)); }catch(e){}
+  const v = vehicles()[i];
+  if(v){ switchTopic(v.topic); renderVeh(); }
+};
+$('#vehAdd').onclick = () => {
+  VIB();
+  const name = ($('#vehName').value || '').trim();
+  const tp = ($('#vehTopic').value || '').trim();
+  if(!name || !tp){ $('#recHint').textContent = 'Araç adı ve ntfy konusu gerekli.'; return; }
+  const v = vehicles();
+  if(v.some(x => x.topic === tp)){ $('#recHint').textContent = 'Bu konu zaten listede.'; return; }
+  v.push({name, topic: tp});
+  saveVehicles(v);
+  $('#vehName').value = ''; $('#vehTopic').value = '';
+  try{ localStorage.setItem('pwa_vehicle', String(v.length - 1)); }catch(e){}
+  switchTopic(tp); renderVeh();
+};
 
 $('#topicLbl').textContent = 'ntfy konu: ' + topic();
 $('#copyBtn').onclick = () => {
@@ -519,6 +733,7 @@ function renderStatus(){
     $('#stRange').textContent='—'; $('#stMob').textContent='—';
     $('#stPark').textContent='—'; $('#stApark').textContent='—';
     $('#stAku').textContent='—'; $('#stDash').textContent='—';
+    $('#qWifi').textContent='—'; $('#qMob').textContent='—'; $('#qNet').textContent='—';
     ['pkPark','pkApark','pkAku','pkNight','pkDash','pkHq','pkLock','pkClime','pkAlarm','pkAi'].forEach(id => {
       const b = $('#'+id); b.classList.remove('on','warn');
       b.textContent = b.textContent.split(':')[0].replace(/[:\s]+$/,'') + ': —';
@@ -551,6 +766,11 @@ function renderStatus(){
   $('#stApark').textContent = o.apark ? 'açık' : 'kapalı';
   $('#stAku').textContent = o.akuLow ? 'durakladı' : (o.akuGuard ? 'açık' : 'kapalı');
   $('#stDash').textContent = o.dash ? 'kayıtta' : 'kapalı';
+
+  // baglanti kalitesi karti
+  $('#qWifi').textContent = o.wifiOn ? (o.wifi + ' dBm · ' + wq.t) : 'kapalı';
+  $('#qMob').textContent = (o.mobNet || '—') + (mob ? (' · ' + mob) : '');
+  $('#qNet').textContent = o.net ? 'var' : 'yok';
 
   // PARK sekmesi dugmeleri
   setTgl($('#pkPark'), o.park ? 'PARK NOBETI: AÇIK' : 'Park nöbeti: kapalı', o.park);
@@ -591,13 +811,58 @@ function camTr(name){
   return m[name] || name || '—';
 }
 
+/* ---- komut kuyrugu (cevrimdisi) ---- */
+function cmdQueue(){
+  try{ const q = JSON.parse(localStorage.getItem('pwa_queue') || '[]'); return Array.isArray(q) ? q : []; }catch(e){ return []; }
+}
+function saveQueue(q){ try{ localStorage.setItem('pwa_queue', JSON.stringify(q)); }catch(e){} }
+function queueCmd(obj){
+  const q = cmdQueue();
+  q.push({obj, t: Date.now()});
+  if(q.length > 30) q.splice(0, q.length - 30);
+  saveQueue(q);
+  try{
+    if('serviceWorker' in navigator && 'SyncManager' in window){
+      navigator.serviceWorker.ready.then(reg => reg.sync.register('nobetci-cmd')).catch(() => {});
+    }
+  }catch(e){}
+}
+async function flushQueue(){
+  if(!navigator.onLine) return;
+  const q = cmdQueue();
+  if(!q.length) return;
+  const rest = [];
+  let sent = 0;
+  for(const it of q){
+    try{
+      const r = await fetch(server() + '/' + topic() + '-c', { method:'POST', body: JSON.stringify(it.obj) });
+      if(!r.ok) throw new Error('HTTP ' + r.status);
+      sent++;
+    }catch(e){ rest.push(it); }
+  }
+  saveQueue(rest);
+  if(sent > 0 && rest.length === 0){
+    $('#recHint').textContent = 'Bekleyen ' + sent + ' komut gönderildi.';
+    setTimeout(() => poll(), 1500);
+  }
+}
+window.addEventListener('online', () => { flushQueue(); if(!streaming) startStream(); });
+setInterval(flushQueue, 30000);
+
 /* ---- telefonden komut ---- */
 async function sendCmd(obj){
   const t = topic();
   if(!t){ throw new Error('konu yok'); }
-  const res = await fetch(server() + '/' + t + '-c', { method:'POST', body: JSON.stringify(obj) });
-  if(!res.ok) throw new Error('HTTP ' + res.status);
-  return true;
+  const t0 = performance.now();
+  try{
+    const res = await fetch(server() + '/' + t + '-c', { method:'POST', body: JSON.stringify(obj) });
+    if(!res.ok) throw new Error('HTTP ' + res.status);
+    try{ $('#qLatency').textContent = Math.round(performance.now() - t0) + ' ms'; }catch(e){}
+    return true;
+  }catch(err){
+    queueCmd(obj);
+    throw new Error('çevrimdışı — kuyruğa alındı, bağlanınca gönderilecek');
+  }
 }
 
 $('#recBtn').onclick = async () => {
@@ -742,6 +1007,17 @@ function addItem(o){
   allItems.sort((a,b)=> (b.time||0)-(a.time||0));
   if(allItems.length > 400) allItems = allItems.slice(0, 400);
   renderRadar(); renderStatus(); renderFeed();
+  try{
+    const isStatus = o.title === 'TANI' || ((o.message||'') + ' ' + (o.title||'')).indexOf('"t":"st"') !== -1;
+    if(!isStatus && document.hidden && 'Notification' in window && Notification.permission === 'granted'){
+      const n = new Notification('Nöbetçi · ' + (o.title || 'Olay'), {
+        body: (o.message || '').slice(0, 140),
+        icon: 'icon-192.png',
+        tag: 'nobetci-' + o.id
+      });
+      n.onclick = () => { try{ window.focus(); }catch(e){} };
+    }
+  }catch(e){}
 }
 
 function handleLine(line){
@@ -753,18 +1029,26 @@ function handleLine(line){
 
 let sinceSec = Math.floor(Date.now()/1000) - 3600;
 let streaming = false;
+let streamCtl = null, streamGen = 0, retryAt = 0;
 
 /* Tek uzun omurlu akis: ntfy hiz limitine takilmaz. */
 async function startStream(){
+  const gen = ++streamGen;
+  if(streamCtl){ try{ streamCtl.abort(); }catch(e){} }
   const t = topic();
   if(!t){ DOT.classList.remove('on'); return; }
+  const ctl = new AbortController();
+  streamCtl = ctl;
+  retryAt = 0;
   try{
-    const ctl = new AbortController();
     const url = server() + '/' + t + '/json?since=' + sinceSec;
     const res = await fetch(url, {cache:'no-store', signal: ctl.signal});
+    if(gen !== streamGen) return;
     if(res.status === 429){
       DOT.classList.remove('on');
-      setTimeout(startStream, 180000); // 3 dk bekle
+      streaming = false;
+      retryAt = Date.now() + 180000;
+      setTimeout(() => { if(gen === streamGen) startStream(); }, 180000);
       return;
     }
     if(!res.ok || !res.body){ throw new Error('HTTP ' + res.status); }
@@ -773,7 +1057,7 @@ async function startStream(){
     const reader = res.body.getReader();
     const dec = new TextDecoder();
     let buf = '';
-    while(true){
+    while(gen === streamGen){
       const {done, value} = await reader.read();
       if(done) break;
       buf += dec.decode(value, {stream:true});
@@ -786,15 +1070,32 @@ async function startStream(){
         try{ const o=JSON.parse(line); if(o.time && o.time>sinceSec) sinceSec=o.time; }catch(e){}
       }
     }
+    if(gen !== streamGen) return;
   }catch(err){
+    if(gen !== streamGen) return;
     streaming = false;
     DOT.classList.remove('on');
-    setTimeout(startStream, 15000);
+    retryAt = Date.now() + 15000;
+    setTimeout(() => { if(gen === streamGen) startStream(); }, 15000);
     return;
   }
+  if(gen !== streamGen) return;
   streaming = false;
   DOT.classList.remove('on');
-  setTimeout(startStream, 5000);
+  retryAt = Date.now() + 5000;
+  setTimeout(() => { if(gen === streamGen) startStream(); }, 5000);
+}
+
+/* Arac/konu degistir: akisi kes, listeyi sifirla, yeniden baglan */
+function switchTopic(t){
+  try{ localStorage.setItem('topic', t); }catch(e){}
+  $('#topicLbl').textContent = 'ntfy konu: ' + topic();
+  allItems = [];
+  selectedCam = null;
+  sinceSec = Math.floor(Date.now()/1000) - 3600;
+  renderRadar(); renderStatus(); renderFeed();
+  hintText();
+  startStream();
 }
 
 /* Durum istegi: 5 dakikada 1 (kota dostu) */
@@ -864,9 +1165,24 @@ function renderFeed(){
 
   if(!items.length){
     EMPTY.style.display='block';
-    EMPTY.textContent = selectedCam
-      ? (selectedCam + ' için olay yok.')
-      : 'Bu konuda henüz olay yok. Araçta nöbetçiyi aç ve hareket dene.';
+    if(selectedCam){
+      EMPTY.textContent = selectedCam + ' için olay yok.';
+    } else {
+      EMPTY.innerHTML = 'Bu konuda henüz olay yok.<br/>Araçtaki nöbetçiyi aç ve hareket dene.<br/><button id="testBtn" class="btn-accent" style="margin-top:12px">Test fotoğrafı iste</button>';
+      const tb = $('#testBtn');
+      if(tb) tb.onclick = async () => {
+        VIB();
+        tb.disabled = true;
+        try{
+          await sendCmd({cmd:'foto', cam:'Ön'});
+          $('#recHint').textContent = 'Test fotoğrafı istendi (Ön). Birkaç saniye içinde düşer.';
+          setTimeout(() => poll(), 4000);
+        }catch(e){
+          $('#recHint').textContent = 'Gönderilemedi: ' + e.message;
+        }
+        tb.disabled = false;
+      };
+    }
     // temizle (radar hariç)
     [...FEED.querySelectorAll('.card')].forEach(c=>c.remove());
     return;
@@ -881,11 +1197,35 @@ function renderFeed(){
     const att = it.attachment;
     const imgUrl = att && att.url ? att.url : null;
     const isVid = !!imgUrl && /\.mp4(\?|$)/i.test(imgUrl);
+    const timeStr = fmtFull(it.time);
     card.innerHTML = `
-      <div class="head"><span class="title">${esc(cam)}</span><span>${fmtFull(it.time)}</span></div>
-      ${imgUrl ? (isVid ? `<video src="${imgUrl}" controls preload="metadata"></video>` : `<img src="${imgUrl}" loading="lazy" />`) : ''}
+      <div class="head"><span class="title">${esc(cam)}</span><span class="time">${timeStr}</span><span class="tools"></span></div>
+      ${imgUrl ? (isVid ? `<video src="${imgUrl}" controls playsinline preload="metadata"></video>` : `<img src="${imgUrl}" loading="lazy" />`) : ''}
       ${it.message ? `<div class="msg">${esc(it.message)}</div>` : ''}
     `;
+    const tools = card.querySelector('.tools');
+    if(navigator.share){
+      const sb = document.createElement('button');
+      sb.textContent = 'Paylaş';
+      sb.onclick = () => {
+        VIB();
+        navigator.share({title: 'Nöbetçi · ' + cam, text: ((it.message || '') + ' ' + timeStr).trim(), url: imgUrl || location.href}).catch(() => {});
+      };
+      tools.appendChild(sb);
+    }
+    if(isVid && document.pictureInPictureEnabled){
+      const pb = document.createElement('button');
+      pb.textContent = 'PiP';
+      pb.onclick = async () => {
+        VIB();
+        const v = card.querySelector('video');
+        try{
+          if(document.pictureInPictureElement) await document.exitPictureInPicture();
+          else if(v) await v.requestPictureInPicture();
+        }catch(e){}
+      };
+      tools.appendChild(pb);
+    }
     if(imgUrl && !isVid){
       card.querySelector('img').onclick = () => openImg(imgUrl);
     }
@@ -993,7 +1333,347 @@ document.querySelectorAll('.tab').forEach(b => b.onclick = () => showTab(b.datas
   showTab(['nobet','park','ayar'].includes(t) ? t : 'nobet');
 })();
 
-if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').catch(()=>{}); }
+/* ================================================================
+   EK OZELLIKLER
+   ================================================================ */
+
+/* ---- canli durum / yeniden baglanma gostergesi ---- */
+function tickLive(){
+  const now = Date.now();
+  const o = latestStatus();
+  const qa = $('#qAge');
+  if(qa) qa.textContent = (o && o._time) ? (Math.max(0, Math.round(now/1000 - o._time)) + ' sn') : '—';
+  const qs = $('#qStream');
+  if(qs) qs.textContent = streaming ? 'bağlı' : (retryAt > now ? 'bekliyor' : 'kapalı');
+  const conn = document.querySelector('.conn');
+  const txt = $('#stTxt');
+  if(!conn) return;
+  if(streaming){
+    conn.classList.remove('recon');
+  } else if(retryAt > now){
+    conn.classList.add('recon');
+    const s = Math.max(1, Math.ceil((retryAt - now)/1000));
+    txt.textContent = 'Yeniden bağlanıyor… ' + s + 'sn';
+  } else if(!o){
+    conn.classList.remove('recon');
+  }
+}
+setInterval(tickLive, 1000);
+
+/* ---- tema ---- */
+function applyTheme(mode){
+  let m = mode;
+  if(!m){ try{ m = localStorage.getItem('pwa_theme') || 'dark'; }catch(e){ m = 'dark'; } }
+  if(m !== 'light' && m !== 'auto') m = 'dark';
+  const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+  const light = m === 'light' || (m === 'auto' && prefersLight);
+  document.documentElement.setAttribute('data-theme', light ? 'light' : 'dark');
+  const mc = document.querySelector('meta[name="theme-color"]');
+  if(mc) mc.setAttribute('content', light ? '#f3f6fb' : '#070c14');
+  [['themeDark','dark'],['themeLight','light'],['themeAuto','auto']].forEach(([id, v]) => {
+    const b = $('#'+id); if(b) b.classList.toggle('act', v === m);
+  });
+  try{ localStorage.setItem('pwa_theme', m); }catch(e){}
+}
+$('#themeDark').onclick = () => applyTheme('dark');
+$('#themeLight').onclick = () => applyTheme('light');
+$('#themeAuto').onclick = () => applyTheme('auto');
+if(window.matchMedia){
+  try{
+    window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
+      let m = 'dark'; try{ m = localStorage.getItem('pwa_theme') || 'dark'; }catch(e){}
+      if(m === 'auto') applyTheme('auto');
+    });
+  }catch(e){}
+}
+
+/* ---- PIN kilidi ---- */
+async function sha256hex(s){
+  try{
+    const buf = new TextEncoder().encode(s);
+    const h = await crypto.subtle.digest('SHA-256', buf);
+    return Array.from(new Uint8Array(h)).map(x => x.toString(16).padStart(2, '0')).join('');
+  }catch(e){
+    return 'plain:' + s;
+  }
+}
+function hasPin(){ try{ return !!localStorage.getItem('pwa_pin'); }catch(e){ return false; } }
+function pinStateText(){
+  const el = $('#pinState');
+  if(el) el.textContent = hasPin() ? 'PIN aktif — açılışta sorulur' : 'PIN kapalı';
+}
+function showLock(){
+  $('#lock').classList.add('show');
+  setTimeout(() => { try{ $('#pinInput').focus(); }catch(e){} }, 60);
+}
+async function tryUnlock(){
+  const v = $('#pinInput').value || '';
+  if(await sha256hex(v) === localStorage.getItem('pwa_pin')){
+    $('#lock').classList.remove('show');
+    $('#pinInput').value = '';
+    $('#pinMsg').textContent = '';
+  } else {
+    $('#pinMsg').textContent = 'Hatalı PIN, tekrar dene.';
+    VIB(40);
+  }
+}
+$('#pinBtn').onclick = tryUnlock;
+$('#pinInput').addEventListener('keydown', e => { if(e.key === 'Enter') tryUnlock(); });
+$('#pinSet').onclick = async () => {
+  VIB();
+  const v = ($('#pinNew').value || '').trim();
+  if(!/^\d{4,8}$/.test(v)){ $('#pinState').textContent = 'PIN 4-8 haneli rakam olmalı.'; return; }
+  try{ localStorage.setItem('pwa_pin', await sha256hex(v)); }catch(e){}
+  $('#pinNew').value = '';
+  pinStateText();
+};
+$('#pinClear').onclick = () => {
+  VIB();
+  if(!hasPin()) return;
+  if(!confirm('Ekran kilidi kaldırılsın mı?')) return;
+  try{ localStorage.removeItem('pwa_pin'); }catch(e){}
+  pinStateText();
+};
+
+/* ---- bildirim izni ---- */
+function notifStateText(){
+  const s = $('#notifState');
+  if(!s) return;
+  if(!('Notification' in window)){ s.textContent = 'Bu tarayıcı bildirim desteklemiyor.'; return; }
+  s.textContent = Notification.permission === 'granted'
+    ? 'İzin verildi. Uygulama arka plandayken yeni olaylar bildirim olarak düşer.'
+    : (Notification.permission === 'denied'
+      ? 'Bildirim engellendi; tarayıcı/site ayarlarından izin ver.'
+      : 'Henüz izin yok.');
+}
+$('#notifBtn').onclick = async () => {
+  VIB();
+  try{
+    if(!('Notification' in window)){ notifStateText(); return; }
+    await Notification.requestPermission();
+  }catch(e){}
+  notifStateText();
+};
+
+/* ---- QR kod (harici kutuphane yok) ---- */
+function qrMatrix(text){
+  const bytes = Array.from(new TextEncoder().encode(text));
+  const CAP = [[19,7],[34,10],[55,15],[80,20],[108,26]];
+  let ver = 0;
+  for(let i = 0; i < CAP.length; i++){
+    if(bytes.length + 2 <= CAP[i][0]){ ver = i + 1; break; }
+  }
+  if(!ver) throw new Error('metin cok uzun');
+  const dataCap = CAP[ver-1][0], ecLen = CAP[ver-1][1];
+  const bits = [];
+  const push = (v, n) => { for(let i = n - 1; i >= 0; i--) bits.push((v >> i) & 1); };
+  push(4, 4); push(bytes.length, 8);
+  for(const b of bytes) push(b, 8);
+  for(let i = 0; i < 4 && bits.length % 8 !== 0; i++) bits.push(0);
+  const data = [];
+  for(let i = 0; i < bits.length; i += 8){
+    let v = 0; for(let j = 0; j < 8; j++) v = (v << 1) | bits[i + j];
+    data.push(v);
+  }
+  let pad = 0xEC;
+  while(data.length < dataCap){ data.push(pad); pad = pad === 0xEC ? 0x11 : 0xEC; }
+
+  const exp = new Array(512), log = new Array(256);
+  let x = 1;
+  for(let i = 0; i < 255; i++){
+    exp[i] = x; log[x] = i; x <<= 1; if(x & 0x100) x ^= 0x11D;
+  }
+  for(let i = 255; i < 512; i++) exp[i] = exp[i - 255];
+  const mul = (a, b) => (a === 0 || b === 0) ? 0 : exp[log[a] + log[b]];
+  let gen = [1];
+  for(let i = 0; i < ecLen; i++){
+    const ng = new Array(gen.length + 1).fill(0);
+    for(let j = 0; j < gen.length; j++){
+      ng[j] ^= gen[j];
+      ng[j + 1] ^= mul(gen[j], exp[i]);
+    }
+    gen = ng;
+  }
+  const rem = new Array(ecLen).fill(0);
+  for(const b of data){
+    const factor = b ^ rem[0];
+    rem.shift(); rem.push(0);
+    if(factor) for(let j = 0; j < ecLen; j++) rem[j] ^= mul(gen[j + 1], factor);
+  }
+  const codewords = data.concat(rem);
+
+  const N = 17 + 4 * ver;
+  const m = Array.from({length: N}, () => new Array(N).fill(0));
+  const res = Array.from({length: N}, () => new Array(N).fill(false));
+  const set = (r, c, v) => { m[r][c] = v ? 1 : 0; res[r][c] = true; };
+  const finder = (r0, c0) => {
+    for(let r = -1; r <= 7; r++) for(let c = -1; c <= 7; c++){
+      const rr = r0 + r, cc = c0 + c;
+      if(rr < 0 || cc < 0 || rr >= N || cc >= N) continue;
+      const inb = r >= 0 && r <= 6 && c >= 0 && c <= 6;
+      const dark = inb && (r === 0 || r === 6 || c === 0 || c === 6 || (r >= 2 && r <= 4 && c >= 2 && c <= 4));
+      set(rr, cc, dark ? 1 : 0);
+    }
+  };
+  finder(0, 0); finder(0, N - 7); finder(N - 7, 0);
+  for(let i = 8; i <= N - 9; i++){
+    const v = (i % 2 === 0) ? 1 : 0;
+    set(6, i, v); set(i, 6, v);
+  }
+  if(ver >= 2){
+    const p = N - 7;
+    for(let r = -2; r <= 2; r++) for(let c = -2; c <= 2; c++){
+      const dark = Math.max(Math.abs(r), Math.abs(c)) !== 1;
+      set(p + r, p + c, dark ? 1 : 0);
+    }
+  }
+  set(4 * ver + 9, 8, 1);
+  const fmtRow8 = [[8,0],[8,1],[8,2],[8,3],[8,4],[8,5],[8,7]];
+  for(let k = 7; k < 15; k++) fmtRow8.push([8, N - 15 + k]);
+  const fmtCol8 = [];
+  for(let k = 0; k < 7; k++) fmtCol8.push([N - 1 - k, 8]);
+  fmtCol8.push([8,8],[7,8],[5,8],[4,8],[3,8],[2,8],[1,8],[0,8]);
+  for(const p of fmtRow8) res[p[0]][p[1]] = true;
+  for(const p of fmtCol8) res[p[0]][p[1]] = true;
+
+  const totalBits = codewords.length * 8;
+  const getBit = i => (codewords[i >> 3] >> (7 - (i & 7))) & 1;
+  let bitIdx = 0, up = true;
+  for(let col = N - 1; col > 0; col -= 2){
+    if(col === 6) col = 5;
+    for(let i = 0; i < N; i++){
+      const row = up ? N - 1 - i : i;
+      for(let j = 0; j < 2; j++){
+        const c = col - j;
+        if(res[row][c]) continue;
+        let v = 0;
+        if(bitIdx < totalBits) v = getBit(bitIdx++);
+        if(((row + c) % 2) === 0) v ^= 1;
+        m[row][c] = v;
+      }
+    }
+    up = !up;
+  }
+  const fmtData = (1 << 3) | 0; // EC level L, mask 0
+  let d = fmtData << 10;
+  for(let i = 14; i >= 10; i--) if((d >> i) & 1) d ^= 0x537 << (i - 10);
+  const fmt = ((fmtData << 10) | d) ^ 0x5412;
+  for(let i = 0; i < 15; i++){
+    const bit = (fmt >> (14 - i)) & 1;
+    m[fmtRow8[i][0]][fmtRow8[i][1]] = bit;
+    m[fmtCol8[i][0]][fmtCol8[i][1]] = bit;
+  }
+  return {size: N, m};
+}
+function drawQR(canvas, text){
+  const q = qrMatrix(text);
+  const scale = 8, quiet = 4, dim = (q.size + quiet * 2) * scale;
+  canvas.width = dim; canvas.height = dim;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, dim, dim);
+  g.fillStyle = '#000000';
+  for(let r = 0; r < q.size; r++) for(let c = 0; c < q.size; c++){
+    if(q.m[r][c]) g.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale);
+  }
+}
+$('#qrBtn').onclick = () => {
+  VIB();
+  const url = server() + '/' + topic();
+  try{ drawQR($('#qrCanvas'), url); }catch(e){ $('#qrText').textContent = 'QR üretilemedi: ' + e.message; }
+  $('#qrText').textContent = url;
+  $('#qrModal').classList.add('show');
+};
+$('#qrClose').onclick = () => $('#qrModal').classList.remove('show');
+$('#qrModal').onclick = e => { if(e.target === $('#qrModal')) $('#qrModal').classList.remove('show'); };
+
+/* ---- dokunsal geri bildirim ---- */
+document.addEventListener('click', e => {
+  if(e.target && e.target.closest && e.target.closest('button')) VIB(10);
+}, {passive: true});
+
+/* ---- asagi cekip yenile ---- */
+let ptrStart = null, ptrPull = 0;
+document.addEventListener('touchstart', e => {
+  if(window.scrollY > 0 || e.touches.length !== 1){ ptrStart = null; return; }
+  ptrStart = e.touches[0].clientY; ptrPull = 0;
+}, {passive: true});
+document.addEventListener('touchmove', e => {
+  if(ptrStart == null) return;
+  const dy = e.touches[0].clientY - ptrStart;
+  if(dy > 0 && window.scrollY <= 0){
+    ptrPull = Math.min(dy, 120);
+    const el = $('#ptr');
+    el.classList.add('show');
+    el.style.transform = 'translate(-50%,' + Math.min(ptrPull * 0.45, 44) + 'px)';
+    el.style.rotate = Math.min(ptrPull * 3, 180) + 'deg';
+  }
+}, {passive: true});
+document.addEventListener('touchend', () => {
+  if(ptrStart == null) return;
+  const el = $('#ptr');
+  if(ptrPull > 70){
+    VIB(15);
+    el.classList.add('spin');
+    poll();
+    setTimeout(() => el.classList.remove('spin'), 900);
+  }
+  el.classList.remove('show');
+  el.style.transform = ''; el.style.rotate = '';
+  ptrStart = null; ptrPull = 0;
+}, {passive: true});
+
+/* ---- sekmeler arasi kaydirma ---- */
+const TAB_ORDER = ['nobet', 'park', 'ayar'];
+function curTab(){ const b = document.querySelector('.tab.act'); return b ? b.dataset.tab : 'nobet'; }
+let swX = null, swY = null;
+const MAIN_EL = document.querySelector('main');
+MAIN_EL.addEventListener('touchstart', e => {
+  if(e.touches.length !== 1){ swX = null; return; }
+  const t = e.target;
+  if(t.closest && (t.closest('.statusbar') || t.closest('select') || t.closest('.radar'))){ swX = null; return; }
+  swX = e.touches[0].clientX; swY = e.touches[0].clientY;
+}, {passive: true});
+MAIN_EL.addEventListener('touchend', e => {
+  if(swX == null) return;
+  const dx = e.changedTouches[0].clientX - swX;
+  const dy = e.changedTouches[0].clientY - swY;
+  swX = null;
+  if(Math.abs(dx) < 70 || Math.abs(dy) > 55) return;
+  const i = TAB_ORDER.indexOf(curTab());
+  const ni = Math.min(TAB_ORDER.length - 1, Math.max(0, i + (dx < 0 ? 1 : -1)));
+  if(ni !== i){ showTab(TAB_ORDER[ni]); VIB(8); }
+}, {passive: true});
+
+/* ---- klavye kisayollari ---- */
+document.addEventListener('keydown', e => {
+  if(e.ctrlKey || e.metaKey || e.altKey) return;
+  const tag = (e.target && e.target.tagName || '').toLowerCase();
+  if(tag === 'input' || tag === 'select' || tag === 'textarea') return;
+  const k = (e.key || '').toLowerCase();
+  if(k === 'n') showTab('nobet');
+  else if(k === 'p') showTab('park');
+  else if(k === 'a') showTab('ayar');
+  else if(k === 'r'){ showTab('nobet'); $('#recBtn').click(); }
+  else if(k === 'l'){ showTab('nobet'); $('#liveBtn').click(); }
+  else if(k === 'f'){ showTab('nobet'); $('#fotoBtn').click(); }
+});
+
+/* ---- service worker mesajlari ---- */
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.addEventListener('message', e => {
+    if(e.data && e.data.type === 'flush-queue') flushQueue();
+  });
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+/* ---- baslangic ---- */
+applyTheme();
+renderVeh();
+pinStateText();
+notifStateText();
+if(hasPin()) showLock();
+tickLive();
+flushQueue();
 startStream();
 </script>
 </body>

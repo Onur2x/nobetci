@@ -9,6 +9,8 @@ public final class AppState {
     public static volatile String recCam = "";
     public static volatile int liveCams = 0;
     public static volatile boolean activityVisible = false;
+    /** Son kayit sonucu: "ok <dosya>" / "hata: <neden>" (yarim/bozuk dosya asla "ok" olmaz). */
+    public static volatile String lastRecResult = "";
 
     private AppState() {
     }

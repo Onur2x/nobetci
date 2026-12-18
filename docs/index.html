@@ -494,6 +494,7 @@
       <button id="setupBtn" class="btn-accent">Kurulum / Koruma aç</button>
       <button id="adbBtn" class="btn-soft">ADB kurulum</button>
     </div>
+    <pre id="healthBox" class="diag" style="display:block">Teşhis özeti: durum bekleniyor…</pre>
     <pre id="diagBox" class="diag"></pre>
   </section>
   <section class="pcard">
@@ -914,6 +915,34 @@ function fmtUp(sec){
 
 let bydLockOn = false, bydClimeOn = false;
 
+/* Teşhis özeti (Ayarlar > Sistem): yapılandırılmış alanlardan okunur. */
+function renderHealth(o){
+  const el = $('#healthBox'); if(!el) return;
+  if(!o){ el.textContent = 'Teşhis özeti: araç durumu bekleniyor…'; return; }
+  let lastCmd = '—';
+  try{
+    const c = JSON.parse(o.cmdLast || '{}');
+    if(c && c.cmd){
+      lastCmd = c.cmd + ' · ' + (c.state || (c.ok ? 'ok' : 'hata')) + (c.why ? ' · ' + c.why : '')
+        + (c.ts ? ' · ' + fmtAge((Date.now() - c.ts) / 1000) + ' önce' : '');
+    }
+  }catch(e){}
+  const lines = [
+    'Sürüm: ' + (o.ver || '—'),
+    'Son başarılı kalp atışı: ' + (o.statAgo != null && o.statAgo >= 0 ? fmtAge(o.statAgo) + ' önce' : '—')
+      + ' · akış: ' + (o.stream ? 'canlı' : 'YOK') + ' · hb: ' + (o.hb ? 'canlı' : 'YOK'),
+    'Son komut: ' + lastCmd,
+    'Son kayıt: ' + (o.recRes || (o.rec ? 'sürüyor' : '—')),
+    'Kamera: ' + (o.camOk ? 'açık' : 'kapalı'),
+    'Akü koruması: ' + (o.akuState || (o.akuLow ? 'LOW' : 'UNKNOWN'))
+      + (o.aux != null && o.aux > 0 ? ' · ' + o.aux.toFixed(1) + ' V' : ' · voltaj okunamıyor'),
+    'Watchdog yeniden başlatma: ' + (o.wdRestart != null ? o.wdRestart : 0),
+    'Komut güvenliği: ' + (o.cmdKey ? 'anahtar tanımlı' : 'ANAHTAR YOK — komutlar reddedilir')
+      + ' · BYD hesabı: ' + (o.byd ? 'kayıtlı' : (o.bydErr === 'decrypt' ? 'ÇÖZÜLEMEDİ (yeniden kaydet)' : 'yok'))
+  ];
+  el.textContent = lines.join('\n');
+}
+
 function renderStatus(){
   const o = latestStatus();
   const dot = $('#stDot'), txt = $('#stTxt');
@@ -932,8 +961,10 @@ function renderStatus(){
       b.textContent = b.textContent.split(':')[0].replace(/[:\s]+$/,'') + ': —';
     });
     $('#pkStat').textContent = 'Araç durumu bekleniyor…';
+    renderHealth(null);
     return;
   }
+  renderHealth(o);
   const age = o._time ? (Date.now()/1000 - o._time) : 9999;
   const live = age < 720; // arac durumu 10 dk'da bir yayinlar
   dot.className = 'sdot ' + (live ? 'on' : 'warn');
@@ -1004,9 +1035,12 @@ function camTr(name){
   return m[name] || name || '—';
 }
 
-/* ---- komut imzasi (opsiyonel, ayarlardaki komut anahtariyla) ---- */
-const QUEUE_SAFE = {stat:1, diag:1, foto:1};   // yalnizca durum degistirmeyen komutlar kuyruklanir
+/* ---- komut imzasi (ZORUNLU: ayarlardaki komut anahtari olmadan komut gonderilmez) ---- */
+// Yalnizca salt-okunur komutlar kuyruklanir. foto/kayit/BYD/kilit-park gibi
+// islemler gecikmeli CALISTIRILMAZ (guvenlik).
+const QUEUE_SAFE = {stat:1, diag:1};
 const QUEUE_TTL_MS = 10 * 60 * 1000;            // 10 dk'dan eski kuyruk komutu gonderilmez
+const CMD_KEY_MIN = 16;
 function cmdKey(){ try{ return (localStorage.getItem('pwa_cmdkey') || '').trim(); }catch(e){ return ''; } }
 function cmdCanon(o){
   const keys = Object.keys(o).filter(k => k !== 'sig' && o[k] !== undefined).sort();
@@ -1015,8 +1049,14 @@ function cmdCanon(o){
 async function signCmd(obj){
   const key = cmdKey();
   const o = Object.assign({}, obj);
-  if(!key) return o;
+  // Imzasiz geri donus YOK: anahtar yoksa/zayifsa komut hic gonderilmez.
+  if(!key) throw new Error('komut anahtarı ayarlı değil (Ayarlar > Komut Güvenliği)');
+  if(key.length < CMD_KEY_MIN) throw new Error('komut anahtarı en az ' + CMD_KEY_MIN + ' karakter olmalı');
   if(!(window.crypto && crypto.subtle)) throw new Error('komut imzası için https gerekli');
+  if(!o.cid){
+    const c = new Uint8Array(16); crypto.getRandomValues(c);
+    o.cid = Array.from(c, b => b.toString(16).padStart(2, '0')).join('');
+  }
   o.ts = Math.floor(Date.now() / 1000);
   const rnd = new Uint8Array(12); crypto.getRandomValues(rnd);
   o.nonce = Array.from(rnd, b => b.toString(16).padStart(2, '0')).join('');
@@ -1034,6 +1074,9 @@ function saveQueue(q){ try{ localStorage.setItem('pwa_queue', JSON.stringify(q))
 function queueCmd(obj){
   if(!QUEUE_SAFE[obj.cmd]) return;
   const q = cmdQueue();
+  // Ayni komutun ayni parametrelerle tekrari kuyruga ikinci kez eklenmez.
+  const sig = JSON.stringify(obj);
+  if(q.some(it => it && it.obj && JSON.stringify(it.obj) === sig)) return;
   q.push({obj, t: Date.now()});
   if(q.length > 30) q.splice(0, q.length - 30);
   saveQueue(q);
@@ -1051,22 +1094,26 @@ async function flushQueue(){
   if(!q.length) return;
   flushBusy = true;
   const rest = [];
-  let sent = 0, stop = false, dropped = 0;
+  let sent = 0, stop = false, expired = 0, unsafe = 0, rejected = 0, signFail = 0;
   const now = Date.now();
   try{
     for(const it of q){
       // Guvenlik: durum degistiren veya suresi gecmis komutlar sonradan gonderilmez.
       if(stop){ rest.push(it); continue; }
-      if(!it || !it.obj || !QUEUE_SAFE[it.obj.cmd] || (now - (it.t || 0)) > QUEUE_TTL_MS){ dropped++; continue; }
+      if(!it || !it.obj){ unsafe++; continue; }
+      if((now - (it.t || 0)) > QUEUE_TTL_MS){ expired++; continue; }
+      if(!QUEUE_SAFE[it.obj.cmd]){ unsafe++; continue; }
+      let body;
+      try{ body = JSON.stringify(await signCmd(it.obj)); }
+      catch(e){ signFail++; continue; }   // imza atilamazsa komut gonderilmez
       try{
-        const body = JSON.stringify(await signCmd(it.obj));
         const r = await fetch(server() + '/' + topic() + '-c', { method:'POST', body, cache:'no-store' });
         if(r.status === 429){
           flushHoldUntil = Date.now() + 120000;
           stop = true; rest.push(it); continue;
         }
         if(!r.ok){
-          if(r.status >= 400 && r.status < 500){ dropped++; continue; }
+          if(r.status >= 400 && r.status < 500){ rejected++; continue; }
           stop = true; rest.push(it); continue;
         }
         sent++;
@@ -1074,11 +1121,14 @@ async function flushQueue(){
     }
   } finally { flushBusy = false; }
   saveQueue(rest);
-  if(dropped > 0){
-    $('#recHint').textContent = 'Süresi geçen ' + dropped + ' kuyruk komutu gönderilmedi.';
-  }
+  const notes = [];
+  if(expired > 0) notes.push('Süresi geçen ' + expired + ' kuyruk komutu gönderilmedi.');
+  if(unsafe > 0) notes.push('Güvenlik gereği ' + unsafe + ' uygun olmayan kuyruk komutu düşürüldü.');
+  if(rejected > 0) notes.push('Sunucu ' + rejected + ' kuyruk komutunu reddetti.');
+  if(signFail > 0) notes.push(signFail + ' kuyruk komutu imzalanamadı (komut anahtarı gerekli).');
+  if(notes.length){ $('#recHint').textContent = notes.join(' '); }
   if(sent > 0){
-    if(dropped === 0 && rest.length === 0) $('#recHint').textContent = 'Bekleyen ' + sent + ' komut gönderildi.';
+    if(!notes.length && rest.length === 0) $('#recHint').textContent = 'Bekleyen ' + sent + ' komut gönderildi.';
     setTimeout(() => poll(), 1500);
   }
 }
@@ -1250,13 +1300,19 @@ function handleAck(o){
   let a; try{ a = JSON.parse(o.message || '{}'); }catch(e){ return; }
   if(!a || a.t !== 'ack') return;
   const name = String(a.cmd || 'komut');
+  const st = String(a.state || '').toUpperCase();
+  let hint;
   if(a.ok){
-    $('#recHint').textContent = 'Araç komutu aldı: ' + name;
+    if(st === 'EXECUTING') hint = 'Araç komutu kabul etti, işliyor: ' + name;
+    else if(st === 'COMPLETED') hint = 'Araç komutu tamamlandı: ' + name;
+    else hint = 'Araç komutu aldı: ' + name;
   } else {
-    $('#recHint').textContent = 'Araç komutu reddetti (' + name + '): ' + (a.why || 'neden yok');
+    const label = st === 'EXPIRED' ? 'süresi dolmuş komut' : (a.why || 'neden yok');
+    hint = 'Araç komutu reddetti (' + name + '): ' + label;
     VIB(30);
   }
-  try{ localStorage.setItem('pwa_last_ack', JSON.stringify({cmd: name, ok: !!a.ok, why: a.why || '', t: Date.now()})); }catch(e){}
+  $('#recHint').textContent = hint;
+  try{ localStorage.setItem('pwa_last_ack', JSON.stringify({cmd: name, ok: !!a.ok, state: st, why: a.why || '', t: Date.now()})); }catch(e){}
 }
 
 function latestByd(){
@@ -1266,6 +1322,13 @@ function latestByd(){
 /* BYD bulut yaniti: 'ok ...' (konum linki olabilir) veya 'hata: ...' (orn. 3008 yanlis e-posta/parola) */
 function renderBydResult(){
   const el = $('#bydResult'); if(!el) return;
+  const st = latestStatus();
+  if(st && st.bydErr === 'decrypt'){
+    el.style.display = 'block';
+    el.style.color = 'var(--danger)';
+    el.textContent = 'BYD: Araçtaki şifreli hesap bilgisi çözülemedi (Keystore anahtarı kaybolmuş olabilir). Araçtaki uygulamada AYARLAR > BYD HESABI bilgilerini yeniden girip Kaydet\'e bas.';
+    return;
+  }
   const it = latestByd();
   if(!it){ el.style.display='none'; return; }
   const msg = String(it.message || '');
@@ -1321,9 +1384,13 @@ function addItem(o){
   if(liveCam) renderLive();
   try{
     const isStatus = o.title === 'TANI' || ((o.message||'') + ' ' + (o.title||'')).indexOf('"t":"st"') !== -1;
+    // Gizlilik: kilit ekrani bildiriminde konum/BYD yaniti/tani/kamera URL'si gibi
+    // hassas ayrintilar gosterilmez; yalnizca "uygulamayi ac" denir.
+    const sensitive = o.title === 'BYD' || o.title === 'KURULUM' || o.title === 'TEMIZLENDI'
+      || o.title === 'TANI' || !!o.attachment;
     if(!isStatus && document.hidden && 'Notification' in window && Notification.permission === 'granted'){
       const n = new Notification('Nöbetçi · ' + (o.title || 'Olay'), {
-        body: (o.message || '').slice(0, 140),
+        body: sensitive ? 'Ayrıntı için uygulamayı aç.' : (o.message || '').slice(0, 100),
         icon: 'icon-192.png',
         tag: 'nobetci-' + o.id
       });
@@ -1594,9 +1661,13 @@ $('#pkHq').onclick = () => {
     () => { $('#recHint').textContent = 'Kayıt kalitesi ayarı gönderildi…'; },
     err => { $('#recHint').textContent = 'Gönderilemedi: ' + err.message; });
 };
+function bydMissingHint(o){
+  if(o && o.bydErr === 'decrypt') return 'BYD hesabı çözülemedi — araçta AYARLAR > BYD HESABI bilgilerini yeniden kaydet.';
+  return 'BYD hesabı ayarlı değil (araçta AYARLAR > BYD HESABI).';
+}
 $('#pkLock').onclick = () => {
   const o = latestStatus();
-  if(!(o && o.byd)){ $('#recHint').textContent = 'BYD hesabı ayarlı değil.'; return; }
+  if(!(o && o.byd)){ $('#recHint').textContent = bydMissingHint(o); return; }
   bydLockOn = !bydLockOn;
   const act = bydLockOn ? 'lock' : 'unlock';
   sendCmd({cmd:'byd', action: act}).then(
@@ -1605,7 +1676,7 @@ $('#pkLock').onclick = () => {
 };
 $('#pkClime').onclick = () => {
   const o = latestStatus();
-  if(!(o && o.byd)){ $('#recHint').textContent = 'BYD hesabı ayarlı değil.'; return; }
+  if(!(o && o.byd)){ $('#recHint').textContent = bydMissingHint(o); return; }
   bydClimeOn = !bydClimeOn;
   const act = bydClimeOn ? 'climate_on' : 'climate_off';
   sendCmd({cmd:'byd', action: act}).then(
@@ -1614,7 +1685,7 @@ $('#pkClime').onclick = () => {
 };
 $('#pkLoc').onclick = () => {
   const o = latestStatus();
-  if(!(o && o.byd)){ $('#recHint').textContent = 'BYD hesabı ayarlı değil.'; return; }
+  if(!(o && o.byd)){ $('#recHint').textContent = bydMissingHint(o); return; }
   sendCmd({cmd:'byd', action:'locate'}).then(
     () => { $('#recHint').textContent = 'Konum isteniyor…'; },
     err => { $('#recHint').textContent = 'Gönderilemedi: ' + err.message; });
@@ -1760,13 +1831,13 @@ function cmdKeyStateText(){
   const k = $('#cmdKey');
   if(k && !k.value) k.placeholder = cmdKey() ? 'Yeni anahtar (değiştirmek için)' : 'Komut anahtarı';
   if(el) el.textContent = cmdKey()
-    ? 'Komut imzası açık — araçta da aynı anahtar yazılı olmalı.'
-    : 'Komut imzası kapalı — araç imzasız komutları kabul eder.';
+    ? 'Komut imzası açık — araçta da aynı anahtar yazılı olmalı (en az ' + CMD_KEY_MIN + ' karakter).'
+    : 'Komut anahtarı yok — araç imzasız komutları reddeder. Ayarlar > araç uygulamasındaki "Yeni anahtar üret" ile anahtar oluşturup buraya girin.';
 }
 $('#cmdKeySave').onclick = () => {
   VIB();
   const v = ($('#cmdKey').value || '').trim();
-  if(v.length < 8){ $('#cmdKeyState').textContent = 'Anahtar en az 8 karakter olmalı.'; return; }
+  if(v.length < CMD_KEY_MIN){ $('#cmdKeyState').textContent = 'Anahtar en az ' + CMD_KEY_MIN + ' karakter olmalı.'; return; }
   try{ localStorage.setItem('pwa_cmdkey', v); }catch(e){}
   $('#cmdKey').value = '';
   cmdKeyStateText();

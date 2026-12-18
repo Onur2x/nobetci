@@ -896,9 +896,18 @@ public class MainActivity extends Activity {
         colAyar.addView(serverEdit, block(0, 0, 0, 6));
         topicEdit = Ui.input(this, "ntfy konu", 10f);
         colAyar.addView(topicEdit, block(0, 0, 0, 6));
-        cmdKeyEdit = Ui.input(this, "komut anahtari (bos = imzasiz)", 10f);
+        cmdKeyEdit = Ui.input(this, "komut anahtari (zorunlu, en az 16 karakter)", 10f);
         cmdKeyEdit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         colAyar.addView(cmdKeyEdit, block(0, 0, 0, 6));
+        Button cmdKeyGenBtn = Ui.button(this, "Yeni anahtar uret (telefona da gir)", 10f);
+        colAyar.addView(cmdKeyGenBtn, block(0, 0, 0, 6));
+        cmdKeyGenBtn.setOnClickListener(v -> {
+            String g = CmdAuth.generateKey();
+            cmdKeyEdit.setInputType(InputType.TYPE_CLASS_TEXT);
+            cmdKeyEdit.setText(g);
+            cmdKeyEdit.setSelection(g.length());
+            setStatus("Yeni anahtar uretildi. Kaydet'e bas; ayni anahtari telefonda Ayarlar > Komut Guvenligi bolumune gir.");
+        });
         Button saveBtn = Ui.button(this, "Kaydet", 12f);
         colAyar.addView(saveBtn, block(0, 0, 0, 8));
 
@@ -1092,8 +1101,16 @@ public class MainActivity extends Activity {
             prefs.edit()
                     .putString("ntfy_server", sAddr)
                     .putString("ntfy_topic", sTopic)
-                    .putString("cmd_key", sKey)
                     .apply();
+            // Komut anahtari zorunlu: bos veya zayif anahtar kabul edilmez, eski anahtar korunur.
+            String keyErr = CmdAuth.setKey(this, sKey);
+            if (keyErr != null) {
+                cmdKeyEdit.setText(CmdAuth.key(this));
+                setStatus("Komut anahtari: " + keyErr + " — eski anahtar korundu.");
+                sendStatusNow();
+                return;
+            }
+            cmdKeyEdit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
             loadNtfy();
             lastCmdSince = System.currentTimeMillis() / 1000;
             sendStatusNow();
@@ -1101,12 +1118,17 @@ public class MainActivity extends Activity {
                     + " | kayit: " + Store.describe(this));
         });
         bydSaveBtn.setOnClickListener(v -> {
-            android.content.SharedPreferences.Editor ed = prefs.edit();
-            SecretBox.put(ed, "byd_user", bydUserEdit.getText().toString().trim());
-            SecretBox.put(ed, "byd_pass", bydPassEdit.getText().toString());
-            SecretBox.put(ed, "byd_pin", bydPinEdit.getText().toString().trim());
-            ed.apply();
-            setStatus("byd kaydedildi");
+            // Fail-secure: sifreleme/cozme dogrulanmadan hicbir alan yazilmaz; hata olursa eski kayit korunur.
+            String err = SecretBox.saveAll(prefs,
+                    new String[]{"byd_user", "byd_pass", "byd_pin"},
+                    new String[]{bydUserEdit.getText().toString().trim(),
+                            bydPassEdit.getText().toString(),
+                            bydPinEdit.getText().toString().trim()});
+            if (err != null) {
+                setStatus("BYD kaydedilemedi: " + err);
+                return;
+            }
+            setStatus("byd kaydedildi (sifreli)");
             sendStatusNow();
         });
     }
@@ -1838,9 +1860,17 @@ public class MainActivity extends Activity {
                 }
             }
         }
+        int vidOk = 0, vidTotal = 0;
         for (int i = from; i <= to; i++) {
-            if (recs[i] != null) recs[i].stop();
+            if (recs[i] == null) continue;
+            vidTotal++;
+            if (recs[i].stop()) vidOk++;
         }
+        AppState.lastRecResult = vidOk > 0
+                ? RecOutcome.result(true, vidOk + "/" + vidTotal + " video", "")
+                : RecOutcome.result(false, "", "video kaydi tamamlanmadi");
+        Diag.event(this, "rec", vidOk > 0 ? "info" : "warn", vidOk > 0 ? "VIDEO_OK" : "VIDEO_FAIL",
+                vidOk + "/" + vidTotal);
         recording = false;
         recCam = "";
         AppState.recording = false;

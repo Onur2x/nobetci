@@ -53,8 +53,8 @@ public class SentinelService extends Service {
      */
     public static volatile boolean dashcam = false;
     /** 12V aku esikleri: altinda park duraklar, duzelince watchdog devam ettirir. */
-    public static final double AKU_LOW_V = 11.8;
-    public static final double AKU_RESUME_V = 12.3;
+    public static final double AKU_LOW_V = AkuGuard.LOW_V;
+    public static final double AKU_RESUME_V = AkuGuard.RESUME_V;
     private volatile long liveUntilMs = 0;
     private volatile String liveCam = null;
     /** Bu segmentte hareket olayi yakalandi (kamera adi) + olay ani (video kilibi icin). */
@@ -151,9 +151,10 @@ public class SentinelService extends Service {
     }
 
     private volatile String akuState = "";
+    private AkuGuard.State akuGuardState;
 
     private static boolean akuValid(double v) {
-        return v >= 8.0 && v <= 20.0;
+        return AkuGuard.valid(v);
     }
 
     private void setAkuState(SharedPreferences pr, String st) {
@@ -167,38 +168,47 @@ public class SentinelService extends Service {
     }
 
     /**
-     * 12V koruma kontrolu (fail-safe): okunamayan voltajda koruma baslatilmaz ve
-     * onceki karar korunur; dusuk okuma iki kez teyit edilmeden kayit durdurulmaz.
+     * 12V koruma kontrolu: durum makinesi AkuGuard'da (birim testli).
+     * - Okunamayan/gecersiz/bayat voltaj ASLA OK sayilmaz; kayit durdurulmaz
+     *   (koruma zaten aktifse LOW_HOLD olarak devam eder).
+     * - Tek dusuk okuma kaydi durdurmaz; iki ardisik gecerli dusuk okuma gerekir.
+     * - Devam icin 12.3 V ve iki ardisik teyit gerekir (histerezis).
      * true = park kaydi durdurulmali.
      */
     private boolean akuCheckStop(SharedPreferences pr) {
+        if (akuGuardState == null) {
+            akuGuardState = new AkuGuard.State();
+            akuGuardState.low = pr.getBoolean("aku_low", false);
+            akuGuardState.state = pr.getString("aku_state", AkuGuard.UNKNOWN);
+            akuGuardState.resumeCount = pr.getInt("aku_resume", 0);
+        }
+        long t0 = System.currentTimeMillis();
         double aku = Vehicle.auxVolt(this);
-        if (!akuValid(aku)) {
-            setAkuState(pr, pr.getBoolean("aku_low", false) ? "LOW_HOLD" : "UNKNOWN");
-            return false;
+        long age = System.currentTimeMillis() - t0;
+        boolean wasLow = akuGuardState.low;
+        AkuGuard.Result r = AkuGuard.evaluate(akuGuardState, aku, age);
+        akuGuardState = r.state;
+        setAkuState(pr, akuGuardState.state);
+        SharedPreferences.Editor ed = null;
+        if (akuGuardState.low != pr.getBoolean("aku_low", false)) {
+            if (ed == null) ed = pr.edit();
+            ed.putBoolean("aku_low", akuGuardState.low);
         }
-        if (aku < AKU_LOW_V) {
-            try {
-                Thread.sleep(1200);
-            } catch (InterruptedException ignored) {
-            }
-            double a2 = Vehicle.auxVolt(this);
-            if (akuValid(a2) && a2 < AKU_LOW_V) {
-                if (!pr.getBoolean("aku_low", false)) {
-                    log("aku dusuk: " + String.format(Locale.US, "%.1fV / %.1fV", aku, a2)
-                            + " -> park duraklatildi");
-                    pr.edit().putBoolean("aku_low", true).apply();
-                    warnAku(a2);
-                }
-                setAkuState(pr, "LOW");
-                return true;
-            }
-            // Ikinci okuma dusuk degil/okunamadi: duraklatma yok.
-            setAkuState(pr, pr.getBoolean("aku_low", false) ? "LOW_HOLD" : "UNKNOWN");
-            return false;
+        if (akuGuardState.resumeCount != pr.getInt("aku_resume", 0)) {
+            if (ed == null) ed = pr.edit();
+            ed.putInt("aku_resume", akuGuardState.resumeCount);
         }
-        setAkuState(pr, aku >= AKU_RESUME_V ? "OK" : "WARN");
-        return false;
+        if (ed != null) ed.apply();
+        if (r.warn && akuGuardState.low && !wasLow) {
+            log("aku dusuk (teyitli): " + String.format(Locale.US, "%.1fV", aku)
+                    + " -> park duraklatildi");
+            warnAku(aku);
+            Diag.event(this, "aku", "warn", "LOW_STOP", String.format(Locale.US, "%.1fV", aku));
+        } else if (wasLow && !akuGuardState.low) {
+            log("aku duzeldi (teyitli): " + String.format(Locale.US, "%.1fV", aku) + " -> devam");
+            Diag.event(this, "aku", "info", "RESUME_OK", String.format(Locale.US, "%.1fV", aku));
+        }
+        return r.stop;
     }
 
     private void loop() {
@@ -413,9 +423,17 @@ public class SentinelService extends Service {
                         break;
                     }
                 }
+                int recOk = 0, recTotal = 0;
                 for (int i = 0; i < recs.length; i++) {
-                    if (recs[i] != null) recs[i].stop();
+                    if (recs[i] == null) continue;
+                    recTotal++;
+                    if (recs[i].stop()) recOk++;
                 }
+                AppState.lastRecResult = recOk > 0
+                        ? RecOutcome.result(true, recOk + "/" + recTotal + " kanal " + pfx, "")
+                        : RecOutcome.result(false, "", "park kaydi tamamlanmadi (" + recTotal + " kanal)");
+                Diag.event(this, "rec", recOk > 0 ? "info" : "warn", recOk > 0 ? "SEGMENT_OK" : "SEGMENT_FAIL",
+                        recOk + "/" + recTotal);
                 StringBuilder sizes = new StringBuilder("boyutlar:");
                 for (int ch = 1; ch <= cams.length; ch++) {
                     File f = new File(dir, pfx + cams[ch - 1] + "_" + stamp + ".mp4");

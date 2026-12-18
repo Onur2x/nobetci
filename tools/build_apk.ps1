@@ -9,7 +9,9 @@
 #   .\tools\build_apk.ps1                      # varsayılan sürüm kodu 900
 #   .\tools\build_apk.ps1 -VersionCode 901
 #
-# Çıktı: dist/nobetci-<sürüm>.apk  (keystore/nobetci.jks ile imzalı)
+# Çıktı: dist/nobetci-<sürüm>.apk  (depo dışındaki imza anahtarıyla imzalı)
+# İmza: NOBETCI_KEYSTORE / NOBETCI_STORE_PASSWORD / NOBETCI_KEY_PASSWORD veya
+#       %USERPROFILE%\.nobetci-signing\signing.properties (bkz. docs/SIGNING_MIGRATION.md)
 
 param(
     [int]$VersionCode = 0,
@@ -129,8 +131,33 @@ Write-Host "6/6 imzalaniyor..."
 $dist = Join-Path $root "dist"
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 $out = Join-Path $dist "nobetci-$VersionName.apk"
-& $apksigner sign --ks (Join-Path $root "keystore\nobetci.jks") --ks-pass pass:nobetci123 `
-    --key-pass pass:nobetci123 --ks-key-alias nobetci --min-sdk-version 26 `
+# Imza bilgileri kaynak kodda YOKTUR: ortam degiskeni veya depo DISINDAKI
+# %USERPROFILE%\.nobetci-signing\signing.properties dosyasindan okunur.
+$ksPath = $env:NOBETCI_KEYSTORE
+$ksPass = $env:NOBETCI_STORE_PASSWORD
+$keyPass = $env:NOBETCI_KEY_PASSWORD
+$keyAlias = $env:NOBETCI_KEY_ALIAS
+if ([string]::IsNullOrWhiteSpace($keyAlias)) { $keyAlias = "nobetci" }
+$signFile = Join-Path $env:USERPROFILE ".nobetci-signing\signing.properties"
+if (Test-Path $signFile) {
+    foreach ($line in Get-Content $signFile) {
+        $t = $line.Trim()
+        if ($t.Length -eq 0 -or $t.StartsWith("#")) { continue }
+        $i = $t.IndexOf("=")
+        if ($i -le 0) { continue }
+        $k = $t.Substring(0, $i).Trim(); $v = $t.Substring($i + 1).Trim()
+        if ($k -eq "keystore" -and [string]::IsNullOrWhiteSpace($ksPath)) { $ksPath = $v }
+        elseif ($k -eq "storePassword" -and [string]::IsNullOrWhiteSpace($ksPass)) { $ksPass = $v }
+        elseif ($k -eq "keyPassword" -and [string]::IsNullOrWhiteSpace($keyPass)) { $keyPass = $v }
+        elseif ($k -eq "keyAlias" -and [string]::IsNullOrWhiteSpace($env:NOBETCI_KEY_ALIAS)) { $keyAlias = $v }
+    }
+}
+if ([string]::IsNullOrWhiteSpace($ksPath) -or -not (Test-Path $ksPath) -or
+    [string]::IsNullOrWhiteSpace($ksPass) -or [string]::IsNullOrWhiteSpace($keyPass)) {
+    throw "Imza yapilandirmasi eksik. NOBETCI_KEYSTORE / NOBETCI_STORE_PASSWORD / NOBETCI_KEY_PASSWORD ortam degiskenlerini veya %USERPROFILE%\.nobetci-signing\signing.properties dosyasini tanimlayin (bkz. docs/SIGNING_MIGRATION.md)."
+}
+& $apksigner sign --ks $ksPath --ks-pass "pass:$ksPass" `
+    --key-pass "pass:$keyPass" --ks-key-alias $keyAlias --min-sdk-version 26 `
     --out $out (Join-Path $work "aligned.apk")
 if ($LASTEXITCODE -ne 0) { throw "apksigner basarisiz" }
 

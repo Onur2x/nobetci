@@ -9,6 +9,17 @@ captures/
 .externalNativeBuild/
 .cxx/
 
+# Imza sirlari ve derleme ciktilari (ASLA commit edilmez)
+keystore/
+*.jks
+*.keystore
+*.p12
+signing.properties
+local.properties
+dist/
+*.apk
+*.idsig
+
 # OS
 Thumbs.db
 .DS_Store

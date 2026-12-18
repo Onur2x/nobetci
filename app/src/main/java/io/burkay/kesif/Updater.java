@@ -143,20 +143,38 @@ public final class Updater {
             PackageInfo cur = pm.getPackageInfo(c.getPackageName(), PackageManager.GET_SIGNATURES);
             PackageInfo arc = pm.getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNATURES);
             if (cur == null || arc == null) return false;
-            if (!c.getPackageName().equals(arc.packageName)) return false;
-            if (cur.signatures == null || arc.signatures == null) return false;
-            if (cur.signatures.length == 0 || arc.signatures.length != cur.signatures.length) return false;
-            for (int i = 0; i < cur.signatures.length; i++) {
-                if (!cur.signatures[i].equals(arc.signatures[i])) return false;
-            }
-            return true;
+            String[] a = new String[cur.signatures == null ? 0 : cur.signatures.length];
+            String[] b = new String[arc.signatures == null ? 0 : arc.signatures.length];
+            for (int i = 0; i < a.length; i++) a[i] = cur.signatures[i] == null ? null : cur.signatures[i].toCharsString();
+            for (int i = 0; i < b.length; i++) b[i] = arc.signatures[i] == null ? null : arc.signatures[i].toCharsString();
+            return signaturesMatch(c.getPackageName(), a, arc.packageName, b);
         } catch (Throwable t) {
             return false;
         }
     }
 
+    /**
+     * Saf imza karsilastirma (birim testli): paket adi ayni, imza listesi bos
+     * degil, ayni uzunlukta ve her imza birebir ayni olmali. Aksi halde kurulum
+     * REDDEDILIR (imza uyusmazligi / eksik imza / farkli paket).
+     */
+    static boolean signaturesMatch(String pkg, String[] curSigs, String arcPkg, String[] arcSigs) {
+        if (pkg == null || arcPkg == null || !pkg.equals(arcPkg)) return false;
+        if (curSigs == null || arcSigs == null) return false;
+        if (curSigs.length == 0 || arcSigs.length != curSigs.length) return false;
+        for (int i = 0; i < curSigs.length; i++) {
+            if (curSigs[i] == null || !curSigs[i].equals(arcSigs[i])) return false;
+        }
+        return true;
+    }
+
+    /** Guncelleme adresi yalnizca HTTPS olabilir (saf, testli). */
+    static boolean secureUrl(String u) {
+        return u != null && u.startsWith("https://") && u.length() > "https://".length();
+    }
+
     private static void download(String u, File out, Callback cb) throws Exception {
-        if (u == null || !u.startsWith("https://")) throw new Exception("guvensiz guncelleme adresi");
+        if (!secureUrl(u)) throw new Exception("guvensiz guncelleme adresi");
         HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
         c.setInstanceFollowRedirects(true);
         c.setConnectTimeout(15000);

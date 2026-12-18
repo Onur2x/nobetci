@@ -64,9 +64,17 @@ public final class Status {
                     .getBoolean("night_adapt", true));
             o.put("hq", c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
                     .getBoolean("hq", true));
-            o.put("byd", !SecretBox.get(pr, "byd_user").isEmpty());
+            boolean bydBroken = SecretBox.broken(pr, "byd_user") || SecretBox.broken(pr, "byd_pass")
+                    || SecretBox.broken(pr, "byd_pin");
+            o.put("byd", !bydBroken && !SecretBox.get(pr, "byd_user").isEmpty());
+            o.put("bydErr", bydBroken ? "decrypt" : (SecretBox.present(pr, "byd_user") ? "" : "none"));
             o.put("akuState", pr.getString("aku_state", "UNKNOWN"));
-            o.put("cmdKey", CmdAuth.required(c));
+            o.put("cmdKey", CmdAuth.provisioned(c));
+            o.put("ver", Diag.appVersion(c));
+            o.put("cmdLast", pr.getString("cmd_last", ""));
+            o.put("recRes", AppState.lastRecResult);
+            o.put("camOk", Cam.avm().isOpen());
+            o.put("wdRestart", pr.getInt("wd_restarts", 0));
             o.put("alarm", c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
                     .getBoolean("alarm", false));
             o.put("ai", pr.getBoolean("ai_filter", true));
@@ -125,6 +133,8 @@ public final class Status {
                 .append(" 12V=").append(Vehicle.auxVolt(c))
                 .append(" km=").append(Vehicle.range(c)).append('\n');
         sb.append("--- dosyalar ---\n").append(listPark(c)).append('\n');
+        String ev = Diag.tail(c, 1200);
+        if (!ev.isEmpty()) sb.append("--- olaylar (son) ---\n").append(ev).append('\n');
         sb.append("--- log (son) ---\n").append(tailParkLog(c));
         return sb.toString();
     }

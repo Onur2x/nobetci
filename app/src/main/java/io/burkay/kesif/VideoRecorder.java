@@ -30,6 +30,7 @@ public final class VideoRecorder {
     private File outFile;
     private File partFile;
     private boolean muxerOk = false;
+    private boolean published = false;
 
     public VideoRecorder(File outFile, int width, int height, int fps, int bitrate) {
         this.outFile = outFile;
@@ -61,6 +62,7 @@ public final class VideoRecorder {
                 partFile = new File(parent, outFile.getName() + ".part");
                 if (partFile.exists()) partFile.delete();
                 muxerOk = false;
+                published = false;
                 frames = 0;
                 MediaMuxer m = new MediaMuxer(partFile.getAbsolutePath(),
                         MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
@@ -104,61 +106,100 @@ public final class VideoRecorder {
         }
     }
 
-    public synchronized void stop() {
-        if (closed) return;
+    /**
+     * Kaydi durdurur (idempotent: ikinci cagri ayni sonucu dondurur).
+     * true = tam ve okunabilir MP4 yayinlandi; false = yarim/bozuk kayit atildi.
+     */
+    public synchronized boolean stop() {
+        if (closed) return published;
         closed = true;
+        boolean eos = false;
         try {
             if (codec != null) {
                 int inIndex = codec.dequeueInputBuffer(10000);
                 if (inIndex >= 0) {
                     long pts = frames * 1_000_000L / fps;
                     codec.queueInputBuffer(inIndex, 0, 0, pts, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                    eos = drain(true);
                 }
-                drain(true);
             }
         } catch (Throwable ignored) {
         }
         long written = frames;
         release();
+        long len = 0;
+        boolean mp4Ok = false;
+        try {
+            if (partFile != null && partFile.exists()) len = partFile.length();
+            mp4Ok = RecOutcome.canPublish(true, muxerOk, eos, written, len, true)
+                    && Mp4Check.readable(partFile);
+        } catch (Throwable ignored) {
+            mp4Ok = false;
+        }
+        boolean ok = RecOutcome.canPublish(true, muxerOk, eos, written, len, mp4Ok);
         try {
             if (partFile != null) {
-                if (frames > 0 && written > 0 && muxerOk && partFile.exists() && partFile.length() > 1024) {
+                if (ok) {
                     if (outFile.exists()) outFile.delete();
-                    if (!partFile.renameTo(outFile)) {
+                    boolean moved = partFile.renameTo(outFile);
+                    if (!moved) {
                         java.io.FileInputStream in = new java.io.FileInputStream(partFile);
                         java.io.FileOutputStream out = new java.io.FileOutputStream(outFile);
-                        byte[] buf = new byte[16384];
-                        int n;
-                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                        in.close();
-                        out.close();
+                        try {
+                            byte[] buf = new byte[16384];
+                            int n;
+                            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        } finally {
+                            try { in.close(); } catch (Throwable ignored) {}
+                            try { out.close(); } catch (Throwable ignored) {}
+                        }
+                        moved = outFile.exists() && outFile.length() == len;
                         partFile.delete();
                     }
-                } else {
-                    partFile.delete();
+                    ok = moved && Mp4Check.readable(outFile);
+                    if (!ok && outFile.exists()) outFile.delete();
                 }
+                if (!ok && partFile.exists()) partFile.delete();
+            } else {
+                ok = false;
             }
         } catch (Throwable ignored) {
+            ok = false;
+            try {
+                if (outFile.exists()) outFile.delete();
+            } catch (Throwable ignored2) {
+            }
+            try {
+                if (partFile != null && partFile.exists()) partFile.delete();
+            } catch (Throwable ignored2) {
+            }
         }
-        if (frames == 0) {
-            // hic kare yazilmadiysa bos/bozuk dosya birikmesin
+        if (!ok) {
+            // hic kare yazilmadiysa veya yarim kaldiysa bos/bozuk dosya birikmesin
             try {
                 outFile.delete();
             } catch (Throwable ignored) {
             }
         }
+        published = ok;
+        return ok;
     }
 
-    private void drain(boolean end) {
+    public boolean published() {
+        return published;
+    }
+
+    /** end=true: EOS'a kadar bosaltir; EOS gorulurse true, zaman asimi/hata ise false. */
+    private boolean drain(boolean end) {
         try {
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             int tries = 0;
             while (true) {
                 int outIndex = codec.dequeueOutputBuffer(info, end ? 10000 : 0);
                 if (outIndex == MediaCodec.INFO_TRY_AGAIN_LATER) {
-                    if (!end) return;
-                    // EOS takilirsa sonsuza kadar donme.
-                    if (++tries > 20) return;
+                    if (!end) return true;
+                    // EOS takilirsa sonsuza kadar donme; yarim kayit yayinlanmaz.
+                    if (++tries > 20) return false;
                 } else if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     track = muxer.addTrack(codec.getOutputFormat());
                     muxer.start();
@@ -174,10 +215,11 @@ public final class VideoRecorder {
                         muxer.writeSampleData(track, ob, info);
                     }
                     codec.releaseOutputBuffer(outIndex, false);
-                    if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) return;
+                    if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) return true;
                 }
             }
         } catch (Throwable ignored) {
+            return false;
         }
     }
 

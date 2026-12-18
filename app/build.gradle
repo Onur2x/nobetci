@@ -9,6 +9,41 @@ try {
 } catch (Throwable ignored) {
 }
 
+// Imza bilgileri KAYNAK KODDA TUTULMAZ. Oncelik: ortam degiskeni, sonra
+// gradle property (~/.gradle/gradle.properties veya -P). Eski keystore ve sabit
+// parolalar ifsa oldugu icin yeni anahtar depo DISINDA saklanir.
+//   NOBETCI_KEYSTORE          : keystore dosya yolu (mutlak)
+//   NOBETCI_STORE_PASSWORD    : keystore parolasi
+//   NOBETCI_KEY_PASSWORD      : anahtar parolasi
+//   NOBETCI_KEY_ALIAS         : anahtar takma adi (varsayilan: nobetci)
+def signingValue = { String envName, String propName ->
+    def v = System.getenv(envName)
+    if (v != null && !v.toString().trim().isEmpty()) return v.toString().trim()
+    def p = project.findProperty(propName)
+    if (p != null && !p.toString().trim().isEmpty()) return p.toString().trim()
+    return null
+}
+def ksPath = signingValue('NOBETCI_KEYSTORE', 'nobetciKeystore')
+def ksPass = signingValue('NOBETCI_STORE_PASSWORD', 'nobetciStorePassword')
+def keyPass = signingValue('NOBETCI_KEY_PASSWORD', 'nobetciKeyPassword')
+def keyAlias = signingValue('NOBETCI_KEY_ALIAS', 'nobetciKeyAlias') ?: 'nobetci'
+def signingReady = (ksPath != null && ksPass != null && keyPass != null)
+
+// APK/AAB paketleyen gorevler imza yapilandirmasi yoksa NET HATA ile durur;
+// sessizce debug anahtarina veya imzasiz APK'ya dusulmez. Yalniz gercek
+// paketleme gorevleri eslesir; unit test sirasinda calisan
+// packageDebugResources gibi ara gorevler imza istemez.
+gradle.taskGraph.whenReady { graph ->
+    def wantsApk = graph.allTasks.any { t ->
+        def n = t.name
+        (n ==~ /(?i)^(assemble|bundle).*/) ||
+            (n ==~ /(?i)^package(Debug|Release)(AndroidTest)?$/)
+    }
+    if (wantsApk && !signingReady) {
+        throw new GradleException('Imza yapilandirmasi eksik. NOBETCI_KEYSTORE, NOBETCI_STORE_PASSWORD ve NOBETCI_KEY_PASSWORD ortam degiskenlerini (veya -P nobetciKeystore/-PnobetciStorePassword/-PnobetciKeyPassword gradle ozelliklerini) tanimlayin. Bkz. docs/SIGNING_MIGRATION.md')
+    }
+}
+
 android {
     namespace 'io.burkay.kesif'
     compileSdk 34
@@ -26,16 +61,17 @@ android {
         }
     }
 
-    // Sabit imza anahtari: her derlemede ayni anahtar kullanilirsa uygulama
-    // ustune guncelleme (pm install -r / APK kur) calisir. Debug anahtari her
-    // CI kosusunda yeniden uretildigi icin guncellemeler "imza uyusmuyor"
-    // hatasiyla reddediliyordu.
+    // Imza anahtari yalnizca secret/ortam degiskeninden okunur; depoda anahtar
+    // veya parola bulunmaz. Her derlemede ayni anahtar kullanilirsa uygulama
+    // ustune guncelleme (pm install -r / APK kur) calisir.
     signingConfigs {
         nobetci {
-            storeFile file("../keystore/nobetci.jks")
-            storePassword "nobetci123"
-            keyAlias "nobetci"
-            keyPassword "nobetci123"
+            if (signingReady) {
+                storeFile file(ksPath)
+                storePassword ksPass
+                keyAlias keyAlias
+                keyPassword keyPass
+            }
         }
     }
 
@@ -54,10 +90,18 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+
+    testOptions {
+        unitTests {
+            returnDefaultValues = true
+        }
+    }
 }
 
 dependencies {
     // AI insan/arac filtresi (Ai.java). Gradle'siz derleme (tools/build_apk.ps1)
     // ayni surumu libs/tflite altindaki sabit kopyalardan kullanir.
     implementation 'org.tensorflow:tensorflow-lite:2.14.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
 }

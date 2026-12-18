@@ -236,8 +236,13 @@ public final class Byd {
     // Akis / oturum
     // =====================================================================
 
-    private static Creds creds(Context c) {
+    private static Creds creds(Context c) throws BydException {
         SharedPreferences p = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
+        // Sifreli kayit cozulemiyorsa (Keystore anahtari kayip/bozuk) sessizce bos
+        // sayma: kullaniciya yeniden kaydetmesi gerektigini acikca soyle.
+        if (SecretBox.broken(p, "byd_user") || SecretBox.broken(p, "byd_pass") || SecretBox.broken(p, "byd_pin")) {
+            throw new BydException("decrypt", "BYD hesabi okunamadi (sifreli kayit cozulemedi); AYARLAR > BYD HESABI bilgilerini yeniden girip Kaydet");
+        }
         String u = SecretBox.get(p, "byd_user");
         String pw = SecretBox.get(p, "byd_pass");
         String pin = SecretBox.get(p, "byd_pin");

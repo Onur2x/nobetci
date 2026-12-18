@@ -18,7 +18,6 @@ public final class ControlLoop {
     public static final String CMD_REC = "io.burkay.kesif.CMD_REC";
     public static final String CMD_LIVE = "io.burkay.kesif.CMD_LIVE";
 
-    private static volatile long lastCmdId = 0;
     private static volatile long sinceSec = System.currentTimeMillis() / 1000;
     private static volatile Context app;
     private static volatile Thread streamThread;
@@ -247,8 +246,6 @@ public final class ControlLoop {
         }
         long t = o.optLong("time", 0);
         if (t > sinceSec) sinceSec = t;
-        long idNum = Math.abs(o.optString("id", "").hashCode());
-        if (idNum != 0 && idNum == lastCmdId) return;
         String msg = o.optString("message", "");
         if (msg.trim().isEmpty()) return;
         JSONObject cj;
@@ -259,13 +256,22 @@ public final class ControlLoop {
         }
         String cmd = cj.optString("cmd", "");
         if (cmd.isEmpty()) return;
-        final String cid = o.optString("id", "");
+        // Komut kimligi: PWA'nin urettigi rastgele cid (yoksa ntfy mesaj kimligi).
+        // Eski String.hashCode() tabanli tekrar kontrolu kaldirildi; tekrar korumasi
+        // kalici nonce defteri (CmdAuth) tarafindan yapilir.
+        final String cid = cj.optString("cid", o.optString("id", ""));
+        Diag.event(c, "cmd", "info", "RECEIVED", cmd);
         String why = CmdAuth.verify(c, cj, System.currentTimeMillis() / 1000);
         if (why != null) {
+            boolean expired = "zaman asimi".equals(why);
+            String badState = expired ? "EXPIRED" : "FAILED";
             Trace.log(c, "komut", "reddedildi cmd=" + cmd + " neden=" + why);
-            ack(c, cmd, cid, false, why);
+            recordCmd(c, cmd, cid, badState, false, why);
+            ack(c, cmd, cid, false, badState, why);
             return;
         }
+        Diag.event(c, "cmd", "info", "AUTHENTICATED", cmd);
+        Diag.event(c, "cmd", "info", "EXECUTING", cmd);
         if ("stat".equals(cmd)) {
             sendStatus();
         } else if ("diag".equals(cmd)) {
@@ -276,6 +282,8 @@ public final class ControlLoop {
             i.setPackage(c.getPackageName());
             i.putExtra("cam", cam);
             c.sendBroadcast(i);
+            accepted(c, cmd, cid);
+            return;
         } else if ("rec".equals(cmd)) {
             String cam = cj.optString("cam", "");
             int sec = cj.optInt("sec", 15);
@@ -286,6 +294,8 @@ public final class ControlLoop {
             i.putExtra("cam", cam);
             i.putExtra("sec", sec);
             c.sendBroadcast(i);
+            accepted(c, cmd, cid);
+            return;
         } else if ("live".equals(cmd)) {
             // Canli akis: sec suresince ~3 sn'de bir kare (nobet aktifken)
             String cam = cj.optString("cam", "all");
@@ -298,8 +308,12 @@ public final class ControlLoop {
             i.putExtra("cam", cam);
             i.putExtra("sec", sec);
             c.sendBroadcast(i);
+            accepted(c, cmd, cid);
+            return;
         } else if ("update".equals(cmd)) {
             Updater.checkAndInstall(c, null);
+            accepted(c, cmd, cid);
+            return;
         } else if ("setup".equals(cmd) || "adb".equals(cmd)) {
             // ADB yardimcisi: erisilebilirlik + izleyici + tani
             final String res;
@@ -318,6 +332,8 @@ public final class ControlLoop {
                 } catch (Throwable ignored) {
                 }
             }).start();
+            accepted(c, cmd, cid);
+            return;
         } else if ("clear".equals(cmd)) {
             String what = cj.optString("what", "all");
             int hours = cj.optInt("hours", 0);
@@ -328,6 +344,8 @@ public final class ControlLoop {
                 } catch (Throwable ignored) {
                 }
             }).start();
+            accepted(c, cmd, cid);
+            return;
         } else if ("park".equals(cmd)) {
             // Uzaktan park nobeti ac/kapa (PWA PARK sekmesi)
             boolean on = cj.optBoolean("on", false);
@@ -380,8 +398,13 @@ public final class ControlLoop {
                     Ntfy.sendRaw(server(cc), topic(cc), "BYD", res);
                 } catch (Throwable ignored) {
                 }
+                // ACK yalnizca kabul/ret degil, asenkron islemin gercek sonucunu da bildirir.
+                boolean okRes = res != null && res.startsWith("ok");
+                finishAsync(cc, "byd", cid, okRes, okRes ? "" : Diag.clean(res));
                 sendStatus();
             }).start();
+            accepted(c, cmd, cid);
+            return;
         } else if ("set".equals(cmd)) {
             // Uzaktan ayar degistir: auto_park / aku_guard / night_adapt / hq / alarm
             String key = cj.optString("key", "");
@@ -411,16 +434,51 @@ public final class ControlLoop {
             sendStatus();
         } else {
             Trace.log(c, "komut", "bilinmeyen cmd=" + cmd);
-            ack(c, cmd, cid, false, "bilinmeyen komut");
-            lastCmdId = idNum;
+            recordCmd(c, cmd, cid, "FAILED", false, "bilinmeyen komut");
+            ack(c, cmd, cid, false, "FAILED", "bilinmeyen komut");
             return;
         }
-        ack(c, cmd, cid, true, "");
-        lastCmdId = idNum;
+        recordCmd(c, cmd, cid, "COMPLETED", true, "");
+        ack(c, cmd, cid, true, "COMPLETED", "");
     }
 
-    /** Komut alindigini/reddedildigini telefona bildirir (PWA: gonderildi != arac aldi). */
-    private static void ack(Context c, String cmd, String cid, boolean ok, String why) {
+    /** Aninda donen komutlar icin: kabul edildi, islem suruyor (tamamlandi DEGIL). */
+    private static void accepted(Context c, String cmd, String cid) {
+        recordCmd(c, cmd, cid, "EXECUTING", true, "kabul edildi");
+        ack(c, cmd, cid, true, "EXECUTING", "kabul edildi");
+    }
+
+    /** Asenkron islemin gercek sonucu (orn. BYD bulut yaniti) gelince ACK gonderir. */
+    private static void finishAsync(Context c, String cmd, String cid, boolean ok, String why) {
+        String state = ok ? "COMPLETED" : "FAILED";
+        recordCmd(c, cmd, cid, state, ok, why);
+        ack(c, cmd, cid, ok, state, why);
+    }
+
+    /** Son komut sonucunu prefs'e yazar (hassas veri olmadan; PWA tani ekrani okur). */
+    private static void recordCmd(Context c, String cmd, String cid, String state, boolean ok, String why) {
+        try {
+            JSONObject j = new JSONObject();
+            j.put("cmd", cmd == null ? "" : cmd);
+            j.put("cid", cid == null ? "" : cid);
+            j.put("state", state);
+            j.put("ok", ok);
+            if (why != null && !why.isEmpty()) j.put("why", Diag.clean(why));
+            j.put("ts", System.currentTimeMillis());
+            c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
+                    .edit().putString("cmd_last", j.toString()).apply();
+            Diag.event(c, "cmd", ok ? "info" : "warn", state, (cmd == null ? "" : cmd)
+                    + (why == null || why.isEmpty() ? "" : ":" + why));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Komut durumunu telefona bildirir. state: RECEIVED/AUTHENTICATED/EXECUTING/
+     * COMPLETED/FAILED/EXPIRED. Asenkron islemler icin once EXECUTING gonderilir;
+     * COMPLETED/FAILED ancak islem gercekten bitince gonderilir.
+     */
+    private static void ack(Context c, String cmd, String cid, boolean ok, String state, String why) {
         try {
             final String srv = server(c);
             final String tp = topic(c);
@@ -429,6 +487,7 @@ public final class ControlLoop {
             a.put("cmd", cmd);
             a.put("cid", cid == null ? "" : cid);
             a.put("ok", ok);
+            a.put("state", state == null ? "" : state);
             if (why != null && !why.isEmpty()) a.put("why", why);
             final String body = a.toString();
             Thread t = new Thread(() -> {

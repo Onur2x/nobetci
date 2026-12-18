@@ -40,9 +40,17 @@ public final class SurfaceRecorder {
     /** Kayit once .part dosyasina yazilir; stop basarili olursa asil dosyaya tasinir. */
     private File partFile;
     private boolean muxerOk = false;
+    private volatile boolean drainDone = false;
+    private boolean stopCalled = false;
+    private boolean published = false;
 
     public long frames() {
         return frameCount;
+    }
+
+    /** Son stop() sonucu: true = tam MP4 yayinlandi. */
+    public boolean published() {
+        return published;
     }
 
     /** start() ile acilan yuzey dokusu (AVM'ye baglamak icin). */
@@ -76,6 +84,9 @@ public final class SurfaceRecorder {
             frameCount = 0;
             lastPts = 0;
             muxerOk = false;
+            drainDone = false;
+            stopCalled = false;
+            published = false;
             partFile = new File(parent, file.getName() + ".part");
             if (partFile.exists()) partFile.delete();
             muxer = new MediaMuxer(partFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
@@ -110,7 +121,7 @@ public final class SurfaceRecorder {
     private void drainLoop() {
         try {
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            while (running) {
+            while (running || !stopFlag) {
                 int out = codec.dequeueOutputBuffer(info, 5000);
                 if (out == MediaCodec.INFO_TRY_AGAIN_LATER) {
                     if (stopFlag) break;
@@ -139,10 +150,20 @@ public final class SurfaceRecorder {
                 }
             }
         } catch (Throwable ignored) {
+        } finally {
+            // drain thread (EOS veya hata ile) bitti: yalnizca bu gercekten
+            // tamamlandiysa kayit yayinlanabilir.
+            drainDone = true;
         }
     }
 
-    public synchronized void stop() {
+    /**
+     * Kaydi durdurur (idempotent: ikinci cagri ayni sonucu dondurur).
+     * true = tam ve okunabilir MP4 yayinlandi; false = yarim/bozuk kayit atildi.
+     */
+    public synchronized boolean stop() {
+        if (stopCalled) return published;
+        stopCalled = true;
         stopFlag = true;
         try {
             if (bridge != null) bridge.stop();
@@ -163,31 +184,63 @@ public final class SurfaceRecorder {
             joinDrain(1500);
         }
         running = false;
+        boolean drainFinished = drainDone && (drain == null || !drain.isAlive());
         long frames = frameCount;
         release();
-        // Sadece bastan sona yazilmis (muxer.stop basarili, yeterli kare) kaydi yayinla.
+        // Yayinlama karari RecOutcome'da: stop tamam, drain tamam (zaman asimi yok),
+        // muxer kapandi, kare/boyut yeterli VE dosya okunabilir MP4. .part asla
+        // dogrudan yayinlanmaz; herhangi bir kosul saglanmazsa silinir.
+        long len = 0;
+        boolean mp4Ok = false;
+        boolean muxOk = muxerOk;
+        try {
+            if (partFile != null && partFile.exists()) len = partFile.length();
+            mp4Ok = RecOutcome.canPublish(true, muxOk, drainFinished, frames, len, true)
+                    && Mp4Check.readable(partFile);
+        } catch (Throwable ignored) {
+            mp4Ok = false;
+        }
+        boolean ok = RecOutcome.canPublish(true, muxOk, drainFinished, frames, len, mp4Ok);
         try {
             if (partFile != null) {
-                if (muxerOk && frames > 0 && partFile.exists() && partFile.length() > 1024) {
+                if (ok) {
                     if (file.exists()) file.delete();
-                    if (!partFile.renameTo(file)) {
-                        // rename basarisizsa kopyala
+                    boolean moved = partFile.renameTo(file);
+                    if (!moved) {
                         java.io.FileInputStream in = new java.io.FileInputStream(partFile);
                         java.io.FileOutputStream out = new java.io.FileOutputStream(file);
-                        byte[] buf = new byte[16384];
-                        int n;
-                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                        in.close();
-                        out.close();
+                        try {
+                            byte[] buf = new byte[16384];
+                            int n;
+                            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        } finally {
+                            try { in.close(); } catch (Throwable ignored) {}
+                            try { out.close(); } catch (Throwable ignored) {}
+                        }
+                        moved = file.exists() && file.length() == len;
                         partFile.delete();
                     }
-                } else {
-                    partFile.delete();
+                    ok = moved && Mp4Check.readable(file);
+                    if (!ok && file.exists()) file.delete();
                 }
+                if (!ok && partFile.exists()) partFile.delete();
+            } else {
+                ok = false;
             }
         } catch (Throwable ignored) {
+            ok = false;
+            try {
+                if (file.exists()) file.delete();
+            } catch (Throwable ignored2) {
+            }
+            try {
+                if (partFile != null && partFile.exists()) partFile.delete();
+            } catch (Throwable ignored2) {
+            }
         }
+        published = ok;
         drain = null;
+        return ok;
     }
 
     private void joinDrain(long ms) {

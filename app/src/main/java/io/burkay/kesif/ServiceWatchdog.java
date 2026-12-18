@@ -24,6 +24,11 @@ public class ServiceWatchdog extends BroadcastReceiver {
         }
         try {
             SharedPreferences p = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
+            // Watchdog yeniden baslatma gecmisi (tani ekrani + olay kaydi).
+            int wd = p.getInt("wd_restarts", 0) + 1;
+            p.edit().putInt("wd_restarts", wd)
+                    .putLong("wd_last_ms", System.currentTimeMillis()).apply();
+            Diag.event(c, "watchdog", "warn", "RESTART", "count=" + wd);
             if (p.getBoolean(SentinelService.PREF_AUTO, false)) {
                 // Surus kaydi acik kalmissa flag'i geri yukle (yeni surecte static alan sifirlanir)
                 SentinelService.dashcam = p.getBoolean("dash_on", false);
@@ -32,13 +37,25 @@ public class ServiceWatchdog extends BroadcastReceiver {
                     if (p.getBoolean("aku_low", false)) p.edit().putBoolean("aku_low", false).apply();
                     SentinelService.start(c);
                 } else if (p.getBoolean("aku_low", false)) {
-                    // Aku korumasi: voltaj hala dusukse baslatma; duzeldiyse devam et.
+                    // Aku korumasi: voltaj hala dusuk/gecersizse baslatma. Devam icin
+                    // RESUME_CONFIRM ardisik gecerli yuksek okuma gerekir (histerezis).
                     double v = Vehicle.auxVolt(c);
-                    if (v >= SentinelService.AKU_RESUME_V && v <= 20.0) {
-                        p.edit().putBoolean("aku_low", false).putString("aku_state", "OK").apply();
-                        SentinelService.start(c);
+                    if (AkuGuard.valid(v) && AkuGuard.fresh(0) && v >= AkuGuard.RESUME_V) {
+                        int rc = p.getInt("aku_resume", 0) + 1;
+                        if (rc >= AkuGuard.RESUME_CONFIRM) {
+                            p.edit().putBoolean("aku_low", false).putString("aku_state", "OK")
+                                    .putInt("aku_resume", 0).apply();
+                            Diag.event(c, "aku", "info", "RESUME_OK", String.format(java.util.Locale.US, "%.1fV", v));
+                            SentinelService.start(c);
+                        } else {
+                            p.edit().putInt("aku_resume", rc).putString("aku_state", "LOW_HOLD").apply();
+                        }
                     } else {
                         // Hala dusuk ya da voltaj okunamiyor: guvenli tarafta (duraklatilmis) kal.
+                        if (p.getInt("aku_resume", 0) != 0) {
+                            p.edit().putInt("aku_resume", 0)
+                                    .putString("aku_state", AkuGuard.valid(v) ? "LOW_HOLD" : "UNKNOWN").apply();
+                        }
                     }
                 } else {
                     SentinelService.start(c);

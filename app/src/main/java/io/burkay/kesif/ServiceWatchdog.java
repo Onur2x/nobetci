@@ -47,7 +47,15 @@ public class ServiceWatchdog extends BroadcastReceiver {
             if (p.getBoolean("adb_helper", false)) {
                 AdbHelperService.start(c);
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            Trace.log(c, "watchdog", "servis geri getirme hata: " + t);
+        }
+        // Servisleri baslatmak yetmez: ControlLoop thread'leri olmus olabilir.
+        // Her watchdog turunda akis/heartbeat sagligini kontrol et.
+        try {
+            ControlLoop.watchdogTick(c);
+        } catch (Throwable t) {
+            Trace.log(c, "watchdog", "ControlLoop tetikleme hata: " + t);
         }
     }
 }

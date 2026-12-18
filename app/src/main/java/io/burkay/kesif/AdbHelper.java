@@ -358,21 +358,34 @@ public final class AdbHelper {
         return "ADB: bagli " + cl.host() + ":" + cl.port() + (who != null ? "" : " (yanit yok)");
     }
 
+    /**
+     * Acik bir ADB baglantisi uzerinden kalici ayarlari tazeler:
+     * erisilebilirlik servisi + pil optimizasyonu muafiyeti (deviceidle whitelist).
+     * Yoldas yardimcisinin "erisilebilirlik + pil muafiyeti" bakiminin esdegeri.
+     */
+    public static boolean enforceKeepAlive(AdbClient cl) {
+        if (cl == null) return false;
+        try {
+            String comp = accessibilityComponent();
+            String cur = cl.shellLine("settings get secure enabled_accessibility_services", T);
+            if (cur == null || "null".equals(cur.trim())) cur = "";
+            cur = cur.trim();
+            if (!cur.contains(comp)) {
+                String neu = cur.isEmpty() ? comp : (cur.endsWith(":") ? cur + comp : cur + ":" + comp);
+                cl.shell("settings put secure enabled_accessibility_services '" + neu + "'", T);
+            }
+            cl.shell("settings put secure accessibility_enabled 1", T);
+            cl.shell("dumpsys deviceidle whitelist +" + PKG, T);
+            String list = cl.shellLine("settings get secure enabled_accessibility_services", T);
+            return list != null && list.contains(KeepAccessibility.class.getName());
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     /** Erisilebilirligi ADB ile acar. Basariliysa true. */
     public static boolean enableAccessibility(Context c) {
-        AdbClient cl = conn(c);
-        if (cl == null) return false;
-        String comp = accessibilityComponent();
-        String cur = cl.shellLine("settings get secure enabled_accessibility_services", T);
-        if (cur == null || "null".equals(cur.trim())) cur = "";
-        cur = cur.trim();
-        if (!cur.contains(comp)) {
-            String neu = cur.isEmpty() ? comp : (cur.endsWith(":") ? cur + comp : cur + ":" + comp);
-            cl.shell("settings put secure enabled_accessibility_services '" + neu + "'", T);
-        }
-        cl.shell("settings put secure accessibility_enabled 1", T);
-        String list = cl.shellLine("settings get secure enabled_accessibility_services", T);
-        return list != null && list.contains(KeepAccessibility.class.getName());
+        return enforceKeepAlive(conn(c));
     }
 
     /** Paket kurulu mu / surum kodu. */

@@ -131,6 +131,11 @@ public class SentinelService extends Service {
             worker = new Thread(this::loop, "park-loop");
             worker.setDaemon(true);
             worker.start();
+            Trace.log(this, "park", "servis baslatildi dash=" + dashcam);
+            // Park basladiginda telefona hemen durum bildir (ekran kapanma DURUM'undan
+            // ayri bir zaman damgasi; hangi asamada susuldugunu ayirt eder).
+            // Watchdog servisi her turda start() cagirdigi icin yalniz ilk baslatmada.
+            ControlLoop.sendStatusAsync(this);
         }
         return START_STICKY;
     }
@@ -153,6 +158,7 @@ public class SentinelService extends Service {
             log("ensureOpen hata: " + t);
         }
         String[] cams = {"Arka", "Sol", "Sag", "On"}; // avm kanal 1..4
+        int openFail = 0;
         while (running) {
             try {
                 // 12V aku korumasi: voltaj kritikse akuyu korumak icin kaydi duraklat.
@@ -165,6 +171,7 @@ public class SentinelService extends Service {
                         log("aku dusuk: " + String.format(Locale.US, "%.1fV", aku) + " -> park duraklatildi");
                         pr.edit().putBoolean("aku_low", true).apply();
                         warnAku(aku);
+                        ControlLoop.sendStatusAsync(this);
                         running = false;
                         stopSelf();
                         return;
@@ -174,12 +181,22 @@ public class SentinelService extends Service {
                 }
                 boolean awake = Mcu.ensureAwake(this);
                 boolean open = Cam.ensureOpen();
-                log("tur: awake=" + awake + " avmAcik=" + open + " mcu=" + Mcu.read(this)
-                        + " (" + Mcu.available(this) + ")");
                 if (!open) {
-                    Thread.sleep(3000);
+                    openFail++;
+                    // Her 3 sn'de log yazmak yerine ilk denemede ve sonra 10 turda bir.
+                    if (openFail == 1 || openFail % 10 == 0) {
+                        log("avm kapali: deneme=" + openFail + " awake=" + awake
+                                + " mcu=" + Mcu.read(this) + " (" + Mcu.available(this) + ")");
+                    }
+                    // Uyandirma komutu kabul edilse bile AVM acilmadiysa denemeyi
+                    // seyrelt: ilk 5 tur 3 sn, sonra 10 sn.
+                    Thread.sleep(openFail < 5 ? 3000 : 10000);
                     continue;
                 }
+                if (openFail > 0) log("avm acildi (deneme=" + openFail + ")");
+                openFail = 0;
+                log("tur: awake=" + awake + " avmAcik=true mcu=" + Mcu.read(this)
+                        + " (" + Mcu.available(this) + ")");
                 File dir = Store.sub(this, dashcam ? "sur" : "park");
                 String pfx = dashcam ? "sur_" : "park_";
                 long segStart = System.currentTimeMillis();
@@ -641,6 +658,7 @@ public class SentinelService extends Service {
 
     @Override
     public void onDestroy() {
+        Trace.log(this, "park", "servis yok edildi running=" + running);
         running = false;
         // NOT: PREF_AUTO burada yazilmaz. Kullanici durdurmasi (togglePark) pref'i
         // kendisi yazar; sistem oldururse watchdog PREF_AUTO ile servisi geri getirir.

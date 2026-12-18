@@ -10,12 +10,13 @@ import android.os.SystemClock;
 
 /**
  * AlarmManager tabanli gozcu (Yoldas ile ayni yontem).
- * Her 5 dakikada kendini yeniden kurar ve servisleri yeniden baslatir.
- * Boylece arac kapanip surec oldurulse bile uygulama geri gelir.
+ * Her 2 dakikada kendini yeniden kurar, servisleri ve ControlLoop thread'lerini
+ * kontrol eder. Yoldas da park halinde 2 dakikada bir uyandirma yapiyor; 5 dk
+ * aralik, aracin ilk dakikalarda derin uykuya gecmesine yetiyordu.
  */
 public class WatchdogReceiver extends BroadcastReceiver {
 
-    private static final long INTERVAL_MS = 5 * 60 * 1000L;
+    private static final long INTERVAL_MS = 2 * 60 * 1000L;
     private static final int REQ = 31;
 
     public static void schedule(Context c) {

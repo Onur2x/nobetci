@@ -71,6 +71,9 @@ public class AdbHelperService extends Service {
                     if (System.currentTimeMillis() - windowStart > 600000L) {
                         windowStart = System.currentTimeMillis();
                         attempts = 0;
+                        // Her 10 dk penceresinde erisilebilirlik + pil muafiyetini tazele
+                        // (sistem ayarlari sifirlanmissa geri gelir).
+                        AdbHelper.enforceKeepAlive(cl);
                     }
                     if (!AdbHelper.mainRunning(cl) && attempts < 6) {
                         attempts++;

@@ -13,6 +13,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -25,9 +26,15 @@ public class KeepAliveService extends Service {
     /** Ekran kapandiktan sonra oto parkin baslamasi icin bekleme (kisa kapanmalar icin). */
     private static final long AUTO_PARK_DELAY_MS = 90_000L;
     private PowerManager.WakeLock lock;
+    private WifiManager.WifiLock wifiLock;
+    private static volatile boolean wifiLockHeld = false;
     private android.os.Handler h;
     private Runnable pendingAutoPark;
     private BroadcastReceiver screenRx;
+
+    public static boolean wifiLockHeld() {
+        return wifiLockHeld;
+    }
 
     public static void start(Context c) {
         try {
@@ -46,13 +53,30 @@ public class KeepAliveService extends Service {
             lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "burkay:nobetci");
             lock.setReferenceCounted(false);
             lock.acquire();
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            Trace.log(this, "keep", "wakeLock hata: " + t);
+        }
+        // Wi-Fi radyosunu ekran kapaliyken de acik tut (Yoldas'in "CPU ve Wi-Fi
+        // destegi" ile ayni amac). Bazi head unit'ler ekran kapaninca Wi-Fi'yi
+        // guc tasarrufuna alip ntfy baglantisini kesebiliyor.
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wm != null) {
+                wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "burkay:nobetci:wifi");
+                wifiLock.setReferenceCounted(false);
+                wifiLock.acquire();
+                wifiLockHeld = wifiLock.isHeld();
+            }
+        } catch (Throwable t) {
+            Trace.log(this, "keep", "wifiLock hata: " + t);
         }
         scheduleRestartJob();
         WatchdogReceiver.schedule(this);
         // Telefonla iletisimi burada baslat: Activity kapansa da surer
         ControlLoop.start(this);
         registerScreenWatcher();
+        Trace.log(this, "keep", "servis basladi wake=" + (lock != null && lock.isHeld())
+                + " wifiLock=" + wifiLockHeld);
     }
 
     /**
@@ -74,6 +98,13 @@ public class KeepAliveService extends Service {
                             SentinelService.dashcam = false;
                             p.edit().putBoolean("dash_on", false).apply();
                         }
+                        Trace.log(c, "keep", "ekran KAPANDI park="
+                                + p.getBoolean(SentinelService.PREF_AUTO, false)
+                                + " apark=" + p.getBoolean("auto_park", false)
+                                + " dash=" + SentinelService.dashcam);
+                        // Kapanmadan once son durumu hemen yayinla; 90 sn sonra
+                        // park baslarsa ayrica bir DURUM daha gider.
+                        ControlLoop.sendStatusAsync(c);
                         if (p.getBoolean("auto_park", false)
                                 && !p.getBoolean(SentinelService.PREF_AUTO, false)) {
                             if (pendingAutoPark != null) h.removeCallbacks(pendingAutoPark);
@@ -81,6 +112,7 @@ public class KeepAliveService extends Service {
                                 SharedPreferences pp = getSharedPreferences("ayar", Context.MODE_PRIVATE);
                                 if (pp.getBoolean("auto_park", false)
                                         && !pp.getBoolean(SentinelService.PREF_AUTO, false)) {
+                                    Trace.log(KeepAliveService.this, "keep", "oto park baslatiliyor (90sn)");
                                     SentinelService.autoStartedByScreen = true;
                                     SentinelService.start(KeepAliveService.this);
                                 }
@@ -92,13 +124,18 @@ public class KeepAliveService extends Service {
                             h.removeCallbacks(pendingAutoPark);
                             pendingAutoPark = null;
                         }
+                        boolean autoStopped = false;
                         if (SentinelService.autoStartedByScreen
                                 && p.getBoolean(SentinelService.PREF_AUTO, false)) {
                             SentinelService.autoStartedByScreen = false;
                             p.edit().putBoolean(SentinelService.PREF_AUTO, false).apply();
                             SentinelService.stop(KeepAliveService.this);
-                            ControlLoop.sendStatus();
+                            autoStopped = true;
                         }
+                        Trace.log(c, "keep", "ekran ACILDI park="
+                                + p.getBoolean(SentinelService.PREF_AUTO, false)
+                                + " otoParkDurduruldu=" + autoStopped);
+                        ControlLoop.sendStatusAsync(c);
                     }
                 }
             };
@@ -179,9 +216,15 @@ public class KeepAliveService extends Service {
         } catch (Throwable ignored) {
         }
         try {
+            if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
+        } catch (Throwable ignored) {
+        }
+        wifiLockHeld = false;
+        try {
             if (lock != null && lock.isHeld()) lock.release();
         } catch (Throwable ignored) {
         }
+        Trace.log(this, "keep", "servis yok edildi");
         super.onDestroy();
     }
 }

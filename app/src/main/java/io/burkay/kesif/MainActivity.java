@@ -112,6 +112,7 @@ public class MainActivity extends Activity {
 
     private Ntfy ntfy;
     private SharedPreferences prefs;
+    private boolean protDialogShowing = false;
 
     private final Runnable sampleTask = new Runnable() {
         @Override
@@ -274,6 +275,7 @@ public class MainActivity extends Activity {
 
     private void showProtectionDialog() {
         try {
+            protDialogShowing = true;
             new android.app.AlertDialog.Builder(this)
                     .setTitle("Koruma gerekli")
                     .setMessage("Uygulamanin ARAÇ KAPALIYKEN kapanmamasi icin "
@@ -281,10 +283,54 @@ public class MainActivity extends Activity {
                             + "Ayarlar > Erişilebilirlik > Nobetci koruma.\n"
                             + "Menu gorunmuyorsa 'Ayarlari ac' dene; olmazsa bu adimi atla.")
                     .setPositiveButton("Ayarlari ac", (d, w) -> {
+                        protDialogShowing = false;
                         try {
                             startActivity(new android.content.Intent(
                                     android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
                         } catch (Throwable ignored) {
+                            askBatteryExemptionIfNeeded();
+                        }
+                    })
+                    .setNegativeButton("Sonra", (d, w) -> {
+                        protDialogShowing = false;
+                        askBatteryExemptionIfNeeded();
+                    })
+                    .setOnCancelListener(d -> protDialogShowing = false)
+                    .show();
+        } catch (Throwable ignored) {
+            protDialogShowing = false;
+        }
+    }
+
+    /**
+     * Pil optimizasyonu muafiyeti (Yoldas yardimcisinin da yaptigi ayar).
+     * Muafiyet yoksa Android uygulamayi bazi cihazlarda ekran kapaninca
+     * uyutabiliyor/oldurebiliyor. Ilk acilista bir kez sorulur.
+     */
+    private void askBatteryExemptionIfNeeded() {
+        try {
+            if (Build.VERSION.SDK_INT < 23) return;
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            if (pm == null || pm.isIgnoringBatteryOptimizations(getPackageName())) return;
+            if (prefs.getBoolean("pil_soruldu", false)) return;
+            prefs.edit().putBoolean("pil_soruldu", true).apply();
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Pil kisitlamasi")
+                    .setMessage("Arac kapaninca uygulamanin susmamasi icin Android'in pil "
+                            + "optimizasyonundan muaf tutulmasi gerekir.\n\n"
+                            + "Acilan ekranda 'Izin ver' / 'Kisitlama yok' secin.")
+                    .setPositiveButton("Izin iste", (d, w) -> {
+                        try {
+                            Intent i = new Intent(android.provider.Settings
+                                    .ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                            i.setData(android.net.Uri.parse("package:" + getPackageName()));
+                            startActivity(i);
+                        } catch (Throwable t) {
+                            try {
+                                startActivity(new Intent(android.provider.Settings
+                                        .ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                            } catch (Throwable ignored) {
+                            }
                         }
                     })
                     .setNegativeButton("Sonra", null)
@@ -580,7 +626,7 @@ public class MainActivity extends Activity {
     }
 
     private void sendStatusNow() {
-        ControlLoop.sendStatus();
+        ControlLoop.sendStatusAsync(this);
     }
 
     private int liveCount() {
@@ -1822,6 +1868,8 @@ public class MainActivity extends Activity {
         setAkuBtnLook();
         setNightBtnLook();
         if (autoParkBtn != null) setAutoParkBtnLook();
+        // Koruma penceresi acikken ust uste pencere acmamak icin onu bekle.
+        if (!protDialogShowing) askBatteryExemptionIfNeeded();
     }
 
     @Override

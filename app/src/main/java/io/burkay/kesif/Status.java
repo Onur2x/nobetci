@@ -1,11 +1,14 @@
 package io.burkay.kesif;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
+import android.os.Build;
+import android.os.PowerManager;
 
 import org.json.JSONObject;
 
@@ -23,11 +26,13 @@ public final class Status {
     public static String json(Context c) {
         try {
             JSONObject o = new JSONObject();
+            SharedPreferences pr = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
+            long now = System.currentTimeMillis();
+            PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
             o.put("t", "st");
-            o.put("up", (System.currentTimeMillis() - AppState.startMs) / 1000);
+            o.put("up", (now - AppState.startMs) / 1000);
             o.put("sentry", AppState.sentryOn
-                    || c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
-                        .getBoolean("sentry_on", false));
+                    || pr.getBoolean("sentry_on", false));
             o.put("rec", AppState.recording);
             o.put("recCam", AppState.recCam);
             o.put("started", Cam.avm().isOpen());
@@ -63,9 +68,24 @@ public final class Status {
                     .getString("byd_user", "").isEmpty());
             o.put("alarm", c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
                     .getBoolean("alarm", false));
-            o.put("ai", c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
-                    .getBoolean("ai_filter", true));
-            o.put("ts", System.currentTimeMillis() / 1000);
+            o.put("ai", pr.getBoolean("ai_filter", true));
+            // --- teshis: arac kapaninca neden susuldugunu telefonda gormek icin ---
+            o.put("scr", pm != null && pm.isInteractive());
+            o.put("batt", pm != null && pm.isIgnoringBatteryOptimizations(c.getPackageName()));
+            o.put("wifiLock", KeepAliveService.wifiLockHeld());
+            o.put("adbHelper", pr.getBoolean("adb_helper", false));
+            o.put("acc", Protection.isEnabled(c));
+            o.put("sdk", Build.VERSION.SDK_INT);
+            o.put("stream", ControlLoop.streamAlive());
+            o.put("hb", ControlLoop.heartbeatAlive());
+            o.put("streamIdle", ControlLoop.streamIdleSec());
+            long okMs = Math.max(ControlLoop.lastStatusOkMs(), pr.getLong("status_ok_ms", 0));
+            long failMs = pr.getLong("status_fail_ms", 0);
+            o.put("statAgo", okMs > 0 ? (now - okMs) / 1000 : -1);
+            o.put("statFailAgo", failMs > 0 ? (now - failMs) / 1000 : -1);
+            o.put("statRes", pr.getString("status_last", ""));
+            o.put("streamRes", pr.getString("stream_last", ""));
+            o.put("ts", now / 1000);
             return o.toString();
         } catch (Throwable t) {
             return "{\"t\":\"st\"}";
@@ -74,15 +94,31 @@ public final class Status {
 
     public static String diag(Context c) {
         StringBuilder sb = new StringBuilder();
-        long up = (System.currentTimeMillis() - AppState.startMs) / 1000;
+        long now = System.currentTimeMillis();
+        long up = (now - AppState.startMs) / 1000;
+        SharedPreferences pr = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
+        PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+        long okMs = Math.max(ControlLoop.lastStatusOkMs(), pr.getLong("status_ok_ms", 0));
+        long failMs = pr.getLong("status_fail_ms", 0);
         sb.append("ust=").append(up / 60).append("dk ");
         sb.append("sentry=").append(AppState.sentryOn ? "ACIK" : "kapali")
-                .append(" park=").append(c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
-                        .getBoolean(SentinelService.PREF_AUTO, false) ? "ACIK" : "kapali")
+                .append(" park=").append(pr.getBoolean(SentinelService.PREF_AUTO, false) ? "ACIK" : "kapali")
                 .append(" avm=").append(Cam.avm().isOpen())
                 .append(" koruma=").append(Protection.isEnabled(c) ? "ACIK" : "kapali")
                 .append(" adb5555=").append(Protection.localAdbOpen() ? "ACIK" : "kapali")
                 .append(" yer=").append(Store.describe(c)).append('\n');
+        sb.append("ekran=").append(pm != null && pm.isInteractive() ? "ACIK" : "kapali")
+                .append(" pilMuaf=").append(pm != null && pm.isIgnoringBatteryOptimizations(c.getPackageName()) ? "EVET" : "HAYIR")
+                .append(" wifiLock=").append(KeepAliveService.wifiLockHeld() ? "ACIK" : "kapali")
+                .append(" adbYardimci=").append(pr.getBoolean("adb_helper", false) ? "ACIK" : "kapali")
+                .append(" sdk=").append(Build.VERSION.SDK_INT).append('\n');
+        sb.append("akis=").append(ControlLoop.streamAlive() ? "canli" : "YOK")
+                .append(" hb=").append(ControlLoop.heartbeatAlive() ? "canli" : "YOK")
+                .append(" streamIdle=").append(ControlLoop.streamIdleSec()).append("sn")
+                .append(" sonDurum=").append(okMs > 0 ? ((now - okMs) / 1000) + "sn once" : "hic")
+                .append(" sonHata=").append(failMs > 0 ? ((now - failMs) / 1000) + "sn once" : "yok")
+                .append(" sonuc=").append(pr.getString("status_last", ""))
+                .append(" streamSon=").append(pr.getString("stream_last", "")).append('\n');
         sb.append("byd: ").append(Vehicle.probe(c))
                 .append(" | soc=").append(Vehicle.soc(c))
                 .append(" 12V=").append(Vehicle.auxVolt(c))

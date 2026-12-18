@@ -18,11 +18,16 @@ public final class ControlLoop {
     public static final String CMD_REC = "io.burkay.kesif.CMD_REC";
     public static final String CMD_LIVE = "io.burkay.kesif.CMD_LIVE";
 
-    private static volatile boolean started = false;
     private static volatile long lastCmdId = 0;
     private static volatile long sinceSec = System.currentTimeMillis() / 1000;
     private static volatile Context app;
-    private static volatile long lastBeat = 0;
+    private static volatile Thread streamThread;
+    private static volatile Thread heartbeatThread;
+    /** Akistan en son gelen satirin zamani (ntfy keepalive dahil). */
+    private static volatile long lastStreamLineMs = 0;
+    private static volatile long lastStatusOkMs = 0;
+    private static volatile long lastStatusFailMs = 0;
+    private static final Object STATUS_LOCK = new Object();
 
     private ControlLoop() {
     }
@@ -31,52 +36,79 @@ public final class ControlLoop {
         return app;
     }
 
-    public static synchronized void start(Context c) {
-        if (c != null) app = c.getApplicationContext();
-        if (started) return;
-        started = true;
-        sinceSec = System.currentTimeMillis() / 1000;
-        Thread t = new Thread(ControlLoop::loop, "control-stream");
-        t.setDaemon(true);
-        t.start();
-        Log.d("ControlLoop", "stream started");
-        // Baslangicta bir durum gonder, sonra periyodik heartbeat
-        sendStatus();
-        Thread hb = new Thread(ControlLoop::heartbeat, "control-hb");
-        hb.setDaemon(true);
-        hb.start();
+    /** Akis ve heartbeat thread'lerini baslatir; zaten canliysa dokunmaz. */
+    public static void start(Context c) {
+        ensureRunning(c);
+    }
+
+    /**
+     * Akis (komut) ve heartbeat thread'lerinin canli oldugunu garanti eder.
+     * Olu olan thread'i yeniden baslatir ve hemen bir DURUM yayinlar.
+     * Donus: en az bir thread yeniden baslatildiysa true.
+     */
+    public static boolean ensureRunning(Context c) {
+        boolean launched = false;
+        synchronized (ControlLoop.class) {
+            if (c != null) app = c.getApplicationContext();
+            if (app == null) return false;
+            if (streamThread == null || !streamThread.isAlive()) {
+                if (sinceSec <= 0) sinceSec = System.currentTimeMillis() / 1000;
+                Thread t = new Thread(ControlLoop::loop, "control-stream");
+                t.setDaemon(true);
+                streamThread = t;
+                t.start();
+                launched = true;
+            }
+            if (heartbeatThread == null || !heartbeatThread.isAlive()) {
+                Thread hb = new Thread(ControlLoop::heartbeat, "control-hb");
+                hb.setDaemon(true);
+                heartbeatThread = hb;
+                hb.start();
+                launched = true;
+            }
+        }
+        if (launched) {
+            Log.w("ControlLoop", "akis/heartbeat yeniden baslatildi");
+            final Context cc = app;
+            if (cc != null) {
+                Trace.log(cc, "akis", "thread yeniden baslatildi");
+                Thread init = new Thread(ControlLoop::sendStatus, "control-init");
+                init.setDaemon(true);
+                init.start();
+            }
+        }
+        return launched;
     }
 
     /** 10 dakikada bir durum yayinlar (telefon 'bagli' gorsun). */
     private static void heartbeat() {
-        while (true) {
-            sleep(600000);
-            try {
-                sendStatus();
-            } catch (Throwable ignored) {
-            }
+        while (!Thread.currentThread().isInterrupted()) {
+            if (!sleep(600000)) return;
+            sendStatus();
         }
     }
 
     private static void loop() {
         int backoff = 5;
-        while (true) {
-            Context c = ctx();
-            if (c == null) {
-                sleep(3000);
-                continue;
-            }
-            String topic = c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
-                    .getString("ntfy_topic", Ntfy.DEFAULT_TOPIC);
-            String server = c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
-                    .getString("ntfy_server", "https://ntfy.sh");
-            if (topic == null || topic.trim().isEmpty()) {
-                sleep(20000);
-                continue;
-            }
+        while (!Thread.currentThread().isInterrupted()) {
             try {
+                Context c = ctx();
+                if (c == null) {
+                    if (!sleep(3000)) return;
+                    continue;
+                }
+                String topic = c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
+                        .getString("ntfy_topic", Ntfy.DEFAULT_TOPIC);
+                String server = c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
+                        .getString("ntfy_server", "https://ntfy.sh");
+                if (topic == null || topic.trim().isEmpty()) {
+                    if (!sleep(20000)) return;
+                    continue;
+                }
                 final long from = sinceSec;
+                long startedAt = System.currentTimeMillis();
                 int res = Ntfy.stream(server, topic + "-c", from, line -> {
+                    lastStreamLineMs = System.currentTimeMillis();
                     try {
                         handleLine(line);
                     } catch (Throwable ignored) {
@@ -84,24 +116,112 @@ public final class ControlLoop {
                 });
                 if (res == 429) {
                     Log.d("ControlLoop", "429 -> geri cekiliyor");
-                    sleep(180000); // hiz limiti: 3 dk bekle
+                    SharedPreferences pr = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
+                    pr.edit().putString("stream_last", "429").apply();
+                    if (!sleep(180000)) return; // hiz limiti: 3 dk bekle
                     continue;
                 }
-                // akis kapandi (normal/ag): yeni mesajlardan devam
+                if (res != 0) {
+                    // Baglanti hatasi: geri cekilmeyi artir, logla.
+                    SharedPreferences pr = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
+                    pr.edit().putString("stream_last", "hata " + res).apply();
+                    Trace.log(c, "akis", "stream kapandi kod=" + res + " backoff=" + backoff + "sn");
+                    if (!sleep(backoff * 1000L)) return;
+                    backoff = Math.min(backoff * 2, 120);
+                    continue;
+                }
+                if (System.currentTimeMillis() - startedAt > 60000L) backoff = 5;
+                // akis kapandi (normal): yeni mesajlardan devam
                 sinceSec = System.currentTimeMillis() / 1000;
-                sleep(3000);
+                if (!sleep(3000)) return;
             } catch (Throwable t) {
-                sleep(backoff * 1000L);
+                Log.w("ControlLoop", "loop hata: " + t);
+                try {
+                    Context c = ctx();
+                    if (c != null) Trace.log(c, "akis", "loop hata: " + t);
+                } catch (Throwable ignored) {
+                }
+                if (!sleep(backoff * 1000L)) return;
                 backoff = Math.min(backoff * 2, 120);
             }
         }
     }
 
-    private static void sleep(long ms) {
+    private static boolean sleep(long ms) {
         try {
             Thread.sleep(ms);
-        } catch (InterruptedException ignored) {
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
         }
+    }
+
+    /**
+     * Watchdog turu: thread'leri garantiler, her turda park/log.txt'ye tek satir
+     * yazar ve son basarili DURUM 9 dakikadan eskiyse yedek DURUM gonderir.
+     * Agir is (thread baslatma + HTTP) cagiran receiver'i bloklamamak icin
+     * ayri thread'de yapilir.
+     */
+    public static void watchdogTick(Context c) {
+        if (c == null) return;
+        app = c.getApplicationContext();
+        final Context cc = app;
+        Thread t = new Thread(() -> {
+            try {
+                boolean restarted = ensureRunning(cc);
+                SharedPreferences pr = cc.getSharedPreferences("ayar", Context.MODE_PRIVATE);
+                long last = Math.max(lastStatusOkMs, pr.getLong("status_ok_ms", 0));
+                long now = System.currentTimeMillis();
+                long ageSec = last <= 0 ? -1 : (now - last) / 1000;
+                String ekran = screenOn(cc) ? "acik" : "kapali";
+                Trace.log(cc, "watchdog", "ekran=" + ekran
+                        + " akis=" + (streamAlive() ? "canli" : "YOK")
+                        + " hb=" + (heartbeatAlive() ? "canli" : "YOK")
+                        + " streamIdle=" + streamIdleSec() + "sn"
+                        + " sonDurum=" + (ageSec < 0 ? "hic" : ageSec + "sn")
+                        + (restarted ? " THREAD YENIDEN BASLADI" : ""));
+                // ensureRunning() zaten hemen bir DURUM planladi; yoksa ve
+                // basarili yayin 9 dakikadan eskiyse yedek gonder.
+                if (!restarted && (last <= 0 || now - last >= 9 * 60 * 1000L)) {
+                    sendStatus();
+                }
+            } catch (Throwable t2) {
+                Trace.log(cc, "watchdog", "hata: " + t2);
+            }
+        }, "control-wd");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static boolean screenOn(Context c) {
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager)
+                    c.getSystemService(Context.POWER_SERVICE);
+            return pm == null || pm.isInteractive();
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    public static boolean streamAlive() {
+        Thread t = streamThread;
+        return t != null && t.isAlive();
+    }
+
+    public static boolean heartbeatAlive() {
+        Thread t = heartbeatThread;
+        return t != null && t.isAlive();
+    }
+
+    /** Akistan son satir geleli kac saniye oldu; hic gelmediyse -1. */
+    public static long streamIdleSec() {
+        long x = lastStreamLineMs;
+        return x <= 0 ? -1 : (System.currentTimeMillis() - x) / 1000;
+    }
+
+    public static long lastStatusOkMs() {
+        return lastStatusOkMs;
     }
 
     private static String topic(Context c) {
@@ -285,17 +405,46 @@ public final class ControlLoop {
         lastCmdId = idNum;
     }
 
+    /** DURUM'u cagiran thread'i bloklamadan ayri bir thread'de gonderir. */
+    public static void sendStatusAsync(Context c) {
+        if (c != null) app = c.getApplicationContext();
+        Thread t = new Thread(ControlLoop::sendStatus, "control-status");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /**
+     * DURUM yayinlar; sonucu (ok/hata) prefs'e ve park/log.txt'ye yazar.
+     * Ayni anda birden fazla DURUM gitmemesi icin STATUS_LOCK ile siralanir.
+     */
     public static void sendStatus() {
-        try {
-            Context c = ctx();
-            if (c == null) return;
-            String topic = c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
-                    .getString("ntfy_topic", Ntfy.DEFAULT_TOPIC);
-            if (topic == null || topic.trim().isEmpty()) return;
-            String server = c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
-                    .getString("ntfy_server", "https://ntfy.sh");
-            Ntfy.sendRaw(server, topic, "DURUM", Status.json(c));
-        } catch (Throwable ignored) {
+        Context c = ctx();
+        if (c == null) return;
+        synchronized (STATUS_LOCK) {
+            try {
+                SharedPreferences pr = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
+                String topic = pr.getString("ntfy_topic", Ntfy.DEFAULT_TOPIC);
+                if (topic == null || topic.trim().isEmpty()) return;
+                String server = pr.getString("ntfy_server", "https://ntfy.sh");
+                String res = Ntfy.sendRaw(server, topic, "DURUM", Status.json(c));
+                long now = System.currentTimeMillis();
+                boolean ok = res != null && res.startsWith("ok");
+                if (ok) {
+                    lastStatusOkMs = now;
+                    pr.edit().putLong("status_ok_ms", now)
+                            .putString("status_last", res).apply();
+                } else {
+                    lastStatusFailMs = now;
+                    pr.edit().putLong("status_fail_ms", now)
+                            .putString("status_last", String.valueOf(res)).apply();
+                    Log.w("ControlLoop", "DURUM basarisiz: " + res);
+                    Trace.log(c, "akis", "DURUM basarisiz: " + res);
+                }
+            } catch (Throwable t) {
+                lastStatusFailMs = System.currentTimeMillis();
+                Log.w("ControlLoop", "DURUM hata: " + t);
+                Trace.log(c, "akis", "DURUM hata: " + t);
+            }
         }
     }
 

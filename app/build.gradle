@@ -36,8 +36,11 @@ def signingReady = (ksPath != null && ksPass != null && keyPass != null)
 gradle.taskGraph.whenReady { graph ->
     def wantsApk = graph.allTasks.any { t ->
         def n = t.name
-        (n ==~ /(?i)^(assemble|bundle).*/) ||
-            (n ==~ /(?i)^package(Debug|Release)(AndroidTest)?$/)
+        // assembleDebug / bundleRelease gibi nihai paketleme gorevleri.
+        // bundleDebugClassesToCompileJar ve packageDebugResources ara
+        // gorevleri eslesmez (unit test sirasinda calisirlar).
+        (n ==~ /(?i)^(assemble|bundle).*(Debug|Release)$/) ||
+            (n ==~ /(?i)^package.*(Debug|Release)(AndroidTest)?$/)
     }
     if (wantsApk && !signingReady) {
         throw new GradleException('Imza yapilandirmasi eksik. NOBETCI_KEYSTORE, NOBETCI_STORE_PASSWORD ve NOBETCI_KEY_PASSWORD ortam degiskenlerini (veya -P nobetciKeystore/-PnobetciStorePassword/-PnobetciKeyPassword gradle ozelliklerini) tanimlayin. Bkz. docs/SIGNING_MIGRATION.md')

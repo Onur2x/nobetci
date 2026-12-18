@@ -43,7 +43,12 @@ jobs:
           gradle-version: '8.7'
 
       - name: Java unit tests
-        run: gradle :app:testDebugUnitTest --no-daemon --stacktrace
+        run: gradle :app:testDebugUnitTest --no-daemon --stacktrace --console=plain
+
+      - name: Show test summary on failure
+        if: failure()
+        run: |
+          find app/build/test-results -name 'TEST-*.xml' -print -exec cat {} \; 2>/dev/null || true
 
       - name: Upload test reports
         if: always()

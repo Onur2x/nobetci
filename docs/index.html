@@ -261,6 +261,24 @@
     width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.10);color:#fff;
     font-size:22px;line-height:36px;text-align:center;pointer-events:none}
 
+  /* ---- canli izleme ---- */
+  body.noscroll{overflow:hidden}
+  .livebox{position:fixed;inset:0;z-index:70;background:rgba(3,6,11,.97);display:none;flex-direction:column;
+    padding:calc(10px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom));gap:8px}
+  .livebox.show{display:flex}
+  .livehead{display:flex;align-items:center;gap:8px;max-width:560px;width:100%;margin:0 auto}
+  .livehead #liveTitle{font-size:14px;font-weight:700;color:#fff}
+  .livehead .livestat{flex:1;font-size:11px;color:var(--muted);font-family:var(--mono);text-align:right;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .livehead button{flex:none}
+  .liveimgwrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative;
+    border-radius:14px;overflow:hidden;background:#05090f;border:1px solid var(--line);max-width:560px;width:100%;margin:0 auto}
+  .liveimgwrap img{max-width:100%;max-height:100%;object-fit:contain;display:none}
+  .liveimgwrap .liveempty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    color:var(--muted);font-size:12px;text-align:center;padding:16px}
+  .livebar{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;max-width:560px;width:100%;margin:0 auto}
+  .livebar select{width:auto;flex:none}
+
   /* ---- yeni bilesenler ---- */
   .conn .spin{width:11px;height:11px;border-radius:50%;border:2px solid rgba(128,150,180,.25);border-top-color:var(--warn);
     animation:spin .8s linear infinite;display:none;flex:0 0 11px}
@@ -540,6 +558,28 @@
 
 <div class="lightbox" id="lightbox"><img id="lightimg" alt="" /></div>
 
+<div class="livebox" id="liveBox" role="dialog" aria-modal="true" aria-label="Canlı izleme">
+  <div class="livehead">
+    <span id="liveTitle">Canlı</span>
+    <span id="liveStat" class="livestat">Hazır</span>
+    <button id="liveClose" class="ghost mini" aria-label="Kapat">✕</button>
+  </div>
+  <div class="liveimgwrap">
+    <img id="liveImg" alt="Canlı kamera görüntüsü" />
+    <div id="liveEmpty" class="liveempty">Kare bekleniyor…</div>
+  </div>
+  <div class="livebar">
+    <select id="liveSec" aria-label="Canlı süresi">
+      <option value="30">30 sn</option>
+      <option value="60" selected>60 sn</option>
+      <option value="120">120 sn</option>
+    </select>
+    <button id="liveStart" class="btn-accent">Canlıyı başlat</button>
+    <button id="liveStop" class="btn-soft">Durdur</button>
+    <button id="liveFilter" class="btn-soft">Olayları filtrele</button>
+  </div>
+</div>
+
 <div class="ptr" id="ptr" aria-hidden="true">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
 </div>
@@ -575,7 +615,7 @@ let timer = null;
 let allItems = [];
 let selectedCam = null;
 
-const DEF_SERVER = 'https://ntfy.sh';
+const DEF_SERVER = 'https://ntfy.envs.net';
 const DEF_TOPIC = 'nobetci-brky-8k3v7q';
 
 function VIB(n){ try{ if(navigator.vibrate) navigator.vibrate(n || 10); }catch(e){} }
@@ -603,7 +643,7 @@ function activeVeh(){
 }
 function hintText(){
   const h = $('#hint');
-  if(h) h.innerHTML = 'Konu ve sunucu (https://ntfy.sh) sabittir, <b>elle giriş gerekmez</b>; araçtaki uygulamayla aynı konuyu kullanır. Bildirim için: telefonda ntfy uygulamasını kurup <b>' + esc(topic()) + '</b> konusuna abone ol.';
+  if(h) h.innerHTML = 'Konu ve sunucu (' + esc(DEF_SERVER) + ') sabittir, <b>elle giriş gerekmez</b>; araçtaki uygulamayla aynı konuyu kullanır. Bildirim için: telefonda ntfy uygulamasını kurup sunucuyu <b>' + esc(DEF_SERVER) + '</b>, konuyu <b>' + esc(topic()) + '</b> seçerek abone ol.';
 }
 function renderVeh(){
   const v = vehicles(), a = activeVeh();
@@ -668,10 +708,11 @@ $('#lightbox').onclick = () => { $('#lightbox').style.display='none'; };
 document.querySelectorAll('.cam').forEach(el=>{
   el.onclick = () => {
     const c = el.dataset.cam;
-    selectedCam = (selectedCam === c) ? null : c;
-    if(selectedCam){ const rc = $('#recCam'); if(rc) rc.value = selectedCam; }
+    selectedCam = c;
+    const rc = $('#recCam'); if(rc) rc.value = c;
     renderRadar();
     renderFeed();
+    openLive(c);
   };
 });
 document.querySelector('.chip[data-f="all"]').onclick = () => {
@@ -685,10 +726,136 @@ function openImg(url){
   $('#lightbox').style.display = 'flex';
 }
 
+/* ---- canli izleme (kamera dugmesine basinca acilir) ---- */
+const CAM_CMD = {'Ön':'On', 'Arka':'Arka', 'Sol':'Sol', 'Sağ':'Sag'};
+function camCmd(name){ return CAM_CMD[name] || name || 'On'; }
+let liveCam = null;
+let liveUntil = 0;
+let liveStartMs = 0;
+let liveLast = null;
+let liveSending = false;
+
+function liveFrames(){
+  if(!liveCam) return [];
+  return allItems.filter(it => {
+    if(!it.attachment || !it.attachment.url) return false;
+    if(/\.mp4(\?|$)/i.test(it.attachment.url)) return false;
+    if((it.time || 0) * 1000 < liveStartMs - 5000) return false;
+    if(camOf(it) !== liveCam) return false;
+    const s = ((it.message||'') + ' ' + (it.title||''));
+    return /canli akis/i.test(s) || /canli$/i.test(it.title||'');
+  });
+}
+function renderLive(){
+  if(!liveCam) return;
+  const box = $('#liveBox'); if(!box) return;
+  $('#liveTitle').textContent = 'Canlı · ' + liveCam;
+  const frames = liveFrames();
+  const last = frames.length ? frames[0] : null;
+  if(last && (!liveLast || last.id !== liveLast.id)){
+    liveLast = last;
+    const img = $('#liveImg');
+    img.src = last.attachment.url;
+    img.style.display = 'block';
+    $('#liveEmpty').style.display = 'none';
+  }
+  const now = Date.now()/1000;
+  let st;
+  if(liveUntil > Date.now()){
+    if(liveLast && (liveLast.time || 0) >= liveStartMs/1000 - 5){
+      st = 'Canlı · son kare ' + Math.max(0, Math.round(now - (liveLast.time || now))) + 'sn önce';
+    } else {
+      st = 'Kare bekleniyor… (~3 sn arayla gelir)';
+    }
+  } else if(liveLast){
+    st = 'Durduruldu · son kare ' + fmtFull(liveLast.time).slice(-8);
+  } else {
+    st = 'Hazır · başlatmaya bas';
+  }
+  $('#liveStat').textContent = st;
+  $('#liveStart').textContent = liveUntil > Date.now() ? 'Yeniden başlat' : 'Canlıyı başlat';
+}
+function openLive(cam){
+  liveCam = cam;
+  liveUntil = 0;
+  liveStartMs = 0;
+  liveLast = null;
+  const img = $('#liveImg');
+  img.style.display = 'none';
+  img.removeAttribute('src');
+  const emp = $('#liveEmpty');
+  emp.style.display = 'flex';
+  emp.textContent = 'Canlı akış başlatılıyor…';
+  $('#liveBox').classList.add('show');
+  document.body.classList.add('noscroll');
+  renderLive();
+  startLive(true);
+}
+function closeLive(sendStop){
+  if(!liveCam) return;
+  if(sendStop && liveUntil > Date.now()){
+    sendCmd({cmd:'live', cam: camCmd(liveCam), sec: 0}, {bg:true}).catch(() => {});
+  }
+  liveCam = null;
+  liveUntil = 0;
+  liveStartMs = 0;
+  liveLast = null;
+  $('#liveBox').classList.remove('show');
+  document.body.classList.remove('noscroll');
+}
+async function startLive(auto){
+  if(!liveCam || liveSending) return;
+  const cam = liveCam;
+  const sec = Math.max(10, parseInt(($('#liveSec') && $('#liveSec').value) || '60', 10) || 60);
+  liveSending = true;
+  const btn = $('#liveStart');
+  if(btn) btn.disabled = true;
+  try{
+    await sendCmd({cmd:'live', cam: camCmd(cam), sec});
+    if(liveCam === cam){
+      liveStartMs = Date.now();
+      liveUntil = Date.now() + sec * 1000;
+      renderLive();
+      if(!liveLast){
+        $('#liveEmpty').style.display = 'flex';
+        $('#liveEmpty').textContent = 'Kareler ~3 sn arayla gelir…';
+      }
+    }
+  }catch(err){
+    if(liveCam === cam) $('#liveStat').textContent = 'Gönderilemedi: ' + err.message;
+  }finally{
+    liveSending = false;
+    if(btn) btn.disabled = false;
+  }
+}
+$('#liveClose').onclick = () => { closeLive(true); };
+$('#liveStop').onclick = () => {
+  if(!liveCam) return;
+  const wasLive = liveUntil > Date.now();
+  liveUntil = 0;
+  if(wasLive) sendCmd({cmd:'live', cam: camCmd(liveCam), sec: 0}, {bg:true}).catch(() => {});
+  renderLive();
+  if(!liveLast && wasLive) $('#liveStat').textContent = 'Durduruldu';
+};
+$('#liveStart').onclick = () => { startLive(false); };
+$('#liveFilter').onclick = () => {
+  const c = liveCam;
+  closeLive(true);
+  selectedCam = c;
+  const rc = $('#recCam'); if(rc && c) rc.value = c;
+  renderRadar();
+  renderFeed();
+  const main = document.querySelector('main'); if(main) window.scrollTo({top:0, behavior:'smooth'});
+};
+$('#liveImg').onclick = () => { if(liveLast && liveLast.attachment) openImg(liveLast.attachment.url); };
+$('#liveBox').onclick = e => { if(e.target === $('#liveBox')) closeLive(true); };
+
 function camOf(it){
-  const s = ((it.message||'') + ' ' + (it.title||''));
+  let s = ((it.message||'') + ' ' + (it.title||''));
   if(it.title === 'TANI') return null;
   if(s.indexOf('"t":"st"') !== -1) return null;
+  // Arac kanal adlari: On, Sag, Arka, Sol (PWA: Ön, Sağ, Arka, Sol)
+  s = s.replace(/\bOn\b/g, 'Ön').replace(/\bSag\b/g, 'Sağ');
   const m = s.match(/cam=([^\s|]+)/);
   if(m) return m[1];
   for(const c of CAMS) if(s.includes(c + ' kamer')) return c;
@@ -1004,19 +1171,8 @@ $('#fotoBtn').onclick = async () => {
   }
 };
 
-$('#liveBtn').onclick = async () => {
-  const cam = $('#recCam').value;
-  const sec = Math.max(10, parseInt($('#recSec').value, 10) || 15);
-  const btn = $('#liveBtn');
-  btn.disabled = true;
-  try{
-    await sendCmd({cmd:'live', cam, sec});
-    $('#recHint').textContent = 'Canlı akış istendi: ' + cam + ' · ' + sec + ' sn (kareler ~3 sn arayla düşer)';
-  }catch(err){
-    $('#recHint').textContent = 'Canlı akış gönderilemedi: ' + err.message;
-  }finally{
-    setTimeout(() => { btn.disabled = false; }, 3000);
-  }
+$('#liveBtn').onclick = () => {
+  openLive($('#recCam').value);
 };
 
 $('#diagBtn').onclick = async () => {
@@ -1055,6 +1211,7 @@ function addItem(o){
   allItems.sort((a,b)=> (b.time||0)-(a.time||0));
   if(allItems.length > 400) allItems = allItems.slice(0, 400);
   renderRadar(); renderStatus(); renderFeed();
+  if(liveCam) renderLive();
   try{
     const isStatus = o.title === 'TANI' || ((o.message||'') + ' ' + (o.title||'')).indexOf('"t":"st"') !== -1;
     if(!isStatus && document.hidden && 'Notification' in window && Notification.permission === 'granted'){
@@ -1640,6 +1797,9 @@ $('#qrBtn').onclick = () => {
 };
 $('#qrClose').onclick = () => $('#qrModal').classList.remove('show');
 $('#qrModal').onclick = e => { if(e.target === $('#qrModal')) $('#qrModal').classList.remove('show'); };
+
+/* canli izleme sayacı (kare yasi / akis bitti gostergesi) */
+setInterval(() => { if(liveCam) renderLive(); }, 1000);
 
 /* ---- dokunsal geri bildirim ---- */
 document.addEventListener('click', e => {

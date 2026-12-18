@@ -103,7 +103,7 @@ public class SentinelService extends Service {
                 } else if (ControlLoop.CMD_LIVE.equals(i.getAction())) {
                     liveCam = i.getStringExtra("cam");
                     int sec = i.getIntExtra("sec", 30);
-                    liveUntilMs = System.currentTimeMillis() + sec * 1000L;
+                    liveUntilMs = sec <= 0 ? 0 : System.currentTimeMillis() + sec * 1000L;
                 }
             }
         };
@@ -340,7 +340,8 @@ public class SentinelService extends Service {
                             lastLiveMs = nowMs;
                             int lch = -1;
                             if (liveCam != null && !"all".equals(liveCam)) {
-                                for (int i = 0; i < cams.length; i++) if (cams[i].equals(liveCam)) lch = i;
+                                String want = normCam(liveCam);
+                                for (int i = 0; i < cams.length; i++) if (normCam(cams[i]).equals(want)) lch = i;
                             }
                             if (lch < 0 || recs[lch] == null) {
                                 for (int k = 0; k < cams.length; k++) {
@@ -459,7 +460,7 @@ public class SentinelService extends Service {
             SharedPreferences p = getSharedPreferences("ayar", Context.MODE_PRIVATE);
             String topic = p.getString("ntfy_topic", Ntfy.DEFAULT_TOPIC);
             if (topic == null || topic.trim().isEmpty()) return;
-            String server = p.getString("ntfy_server", "https://ntfy.sh");
+            String server = Ntfy.fromPrefs(p);
             Ntfy n = new Ntfy(server, topic);
             String when = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
             String r = n.sendVideo(send, cam + " hareket videosu",
@@ -567,7 +568,7 @@ public class SentinelService extends Service {
         SharedPreferences p = getSharedPreferences("ayar", Context.MODE_PRIVATE);
         String topic = p.getString("ntfy_topic", Ntfy.DEFAULT_TOPIC);
         if (topic == null || topic.trim().isEmpty()) return;
-        String server = p.getString("ntfy_server", "https://ntfy.sh");
+        String server = Ntfy.fromPrefs(p);
         int attempts = retry ? 2 : 1;
         for (int attempt = 0; attempt < attempts; attempt++) {
             if (attempt > 0) {
@@ -596,7 +597,7 @@ public class SentinelService extends Service {
             SharedPreferences p = getSharedPreferences("ayar", Context.MODE_PRIVATE);
             String topic = p.getString("ntfy_topic", Ntfy.DEFAULT_TOPIC);
             if (topic == null || topic.trim().isEmpty()) return;
-            String server = p.getString("ntfy_server", "https://ntfy.sh");
+            String server = Ntfy.fromPrefs(p);
             final String msg = "12V aku " + String.format(Locale.US, "%.1fV", v)
                     + " (esik " + AKU_LOW_V + "V). Park kaydi duraklatildi; akuyu korumak icin."
                     + " Voltaj " + AKU_RESUME_V + "V ustune cikinca otomatik devam eder.";
@@ -608,6 +609,15 @@ public class SentinelService extends Service {
             }).start();
         } catch (Throwable ignored) {
         }
+    }
+
+    /** Kamera adini karsilastirmak icin sadeleştirir: 'Ön' -> 'on', 'Sağ' -> 'sag'. */
+    private static String normCam(String s) {
+        if (s == null) return "";
+        String v = s.trim().toLowerCase(Locale.US);
+        v = v.replace('\u00f6', 'o').replace('\u00fc', 'u').replace('\u015f', 's')
+                .replace('\u011f', 'g').replace('\u0131', 'i').replace('\u00e7', 'c');
+        return v;
     }
 
     private void log(String s) {        try {

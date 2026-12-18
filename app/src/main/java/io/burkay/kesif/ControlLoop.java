@@ -99,8 +99,7 @@ public final class ControlLoop {
                 }
                 String topic = c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
                         .getString("ntfy_topic", Ntfy.DEFAULT_TOPIC);
-                String server = c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
-                        .getString("ntfy_server", "https://ntfy.sh");
+                String server = Ntfy.fromPrefs(c.getSharedPreferences("ayar", Context.MODE_PRIVATE));
                 if (topic == null || topic.trim().isEmpty()) {
                     if (!sleep(20000)) return;
                     continue;
@@ -229,7 +228,7 @@ public final class ControlLoop {
     }
 
     private static String server(Context c) {
-        return c.getSharedPreferences("ayar", Context.MODE_PRIVATE).getString("ntfy_server", "https://ntfy.sh");
+        return Ntfy.fromPrefs(c.getSharedPreferences("ayar", Context.MODE_PRIVATE));
     }
 
     private static void handleLine(String line) {
@@ -283,7 +282,8 @@ public final class ControlLoop {
             // Canli akis: sec suresince ~3 sn'de bir kare (nobet aktifken)
             String cam = cj.optString("cam", "all");
             int sec = cj.optInt("sec", 30);
-            if (sec < 10) sec = 10;
+            // sec <= 0: canli akisi hemen durdur (PWA 'Durdur' dugmesi)
+            if (sec > 0 && sec < 10) sec = 10;
             if (sec > 120) sec = 120;
             Intent i = new Intent(CMD_LIVE);
             i.setPackage(c.getPackageName());
@@ -425,7 +425,7 @@ public final class ControlLoop {
                 SharedPreferences pr = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
                 String topic = pr.getString("ntfy_topic", Ntfy.DEFAULT_TOPIC);
                 if (topic == null || topic.trim().isEmpty()) return;
-                String server = pr.getString("ntfy_server", "https://ntfy.sh");
+                String server = Ntfy.fromPrefs(pr);
                 String res = Ntfy.sendRaw(server, topic, "DURUM", Status.json(c));
                 long now = System.currentTimeMillis();
                 boolean ok = res != null && res.startsWith("ok");
@@ -455,8 +455,7 @@ public final class ControlLoop {
             String topic = c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
                     .getString("ntfy_topic", Ntfy.DEFAULT_TOPIC);
             if (topic == null || topic.trim().isEmpty()) return;
-            String server = c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
-                    .getString("ntfy_server", "https://ntfy.sh");
+            String server = Ntfy.fromPrefs(c.getSharedPreferences("ayar", Context.MODE_PRIVATE));
             String body = Status.diag(c);
             if (body.length() > 3500) body = body.substring(body.length() - 3500);
             Ntfy.sendRaw(server, topic, "TANI", body);

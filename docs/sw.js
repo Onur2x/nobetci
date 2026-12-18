@@ -1,4 +1,4 @@
-const CACHE = 'nobetci-v14';
+const CACHE = 'nobetci-v15';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', function (e) {
@@ -30,7 +30,6 @@ self.addEventListener('activate', function (e) {
 self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') { return; }
   var url = new URL(e.request.url);
-  if (url.hostname.indexOf('ntfy.sh') !== -1) { return; }
   if (url.origin !== self.location.origin) { return; }
 
   var isPage = e.request.mode === 'navigate' ||

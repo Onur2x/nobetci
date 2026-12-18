@@ -234,9 +234,8 @@ public class MainActivity extends Activity {
     }
 
     private void loadNtfy() {
-        String srv = prefs.getString("ntfy_server", "");
+        String srv = Ntfy.fromPrefs(prefs);
         String tp = prefs.getString("ntfy_topic", "");
-        if (srv.trim().isEmpty()) srv = Ntfy.DEFAULT_SERVER;
         if (tp.trim().isEmpty()) tp = Ntfy.DEFAULT_TOPIC;
         prefs.edit().putString("ntfy_server", srv).putString("ntfy_topic", tp).apply();
         ntfy = new Ntfy(srv, tp);
@@ -518,7 +517,7 @@ public class MainActivity extends Activity {
     // ---------- durum + uzak komut (ntfy cift yonlu) ----------
 
     private String ntfyServer() {
-        return prefs.getString("ntfy_server", "https://ntfy.sh");
+        return Ntfy.fromPrefs(prefs);
     }
 
     private String ntfyTopic() {
@@ -872,7 +871,7 @@ public class MainActivity extends Activity {
 
         // ===== SEKME: AYARLAR =====
         sectionLabel(colAyar, "NTFY BILDIRIM");
-        serverEdit = Ui.input(this, "https://ntfy.sh", 10f);
+        serverEdit = Ui.input(this, Ntfy.DEFAULT_SERVER, 10f);
         colAyar.addView(serverEdit, block(0, 0, 0, 6));
         topicEdit = Ui.input(this, "ntfy konu", 10f);
         colAyar.addView(topicEdit, block(0, 0, 0, 6));
@@ -908,8 +907,7 @@ public class MainActivity extends Activity {
         View fillerA = new View(this);
         colAyar.addView(fillerA, new LinearLayout.LayoutParams(1, 0, 1f));
 
-        String srv = prefs.getString("ntfy_server", "");
-        serverEdit.setText(srv.isEmpty() ? Ntfy.DEFAULT_SERVER : srv);
+        serverEdit.setText(Ntfy.fromPrefs(prefs));
         String tp = prefs.getString("ntfy_topic", "");
         topicEdit.setText(tp.isEmpty() ? Ntfy.DEFAULT_TOPIC : tp);
 
@@ -1050,6 +1048,8 @@ public class MainActivity extends Activity {
             String sTopic = topicEdit.getText().toString().trim();
             if (sAddr.isEmpty()) { sAddr = Ntfy.DEFAULT_SERVER; serverEdit.setText(sAddr); }
             if (sTopic.isEmpty()) { sTopic = Ntfy.DEFAULT_TOPIC; topicEdit.setText(sTopic); }
+            sAddr = Ntfy.norm(sAddr);
+            serverEdit.setText(sAddr);
             prefs.edit()
                     .putString("ntfy_server", sAddr)
                     .putString("ntfy_topic", sTopic)

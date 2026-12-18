@@ -710,6 +710,13 @@ function wifiQuality(rssi){
   return {t:'zayıf', c:'off'};
 }
 
+function fmtAge(sec){
+  sec = Math.max(0, Math.round(sec || 0));
+  if(sec < 90) return sec + 'sn';
+  if(sec < 3600) return Math.round(sec/60) + 'dk';
+  return Math.round(sec/3600) + 'sa';
+}
+
 function fmtUp(sec){
   if(sec == null) return '—';
   sec = Math.max(0, Math.floor(sec));
@@ -742,9 +749,9 @@ function renderStatus(){
     return;
   }
   const age = o._time ? (Date.now()/1000 - o._time) : 9999;
-  const live = age < 90;
+  const live = age < 720; // arac durumu 10 dk'da bir yayinlar
   dot.className = 'sdot ' + (live ? 'on' : 'off');
-  txt.textContent = live ? ('Aktif · ' + Math.round(age) + 'sn önce') : ('Bağlı değil · ' + Math.round(age/60) + 'dk önce');
+  txt.textContent = 'Bağlı · ' + fmtAge(age) + ' önce';
 
   const wq = wifiQuality(o.wifi);
   $('#stWifi').textContent = o.wifiOn ? (o.wifi + ' dBm (' + wq.t + ')') : 'kapalı';
@@ -1350,6 +1357,12 @@ function tickLive(){
   if(!conn) return;
   if(streaming){
     conn.classList.remove('recon');
+    if(o && o._time){
+      const age = Math.max(0, now/1000 - o._time);
+      txt.textContent = 'Bağlı · ' + fmtAge(age) + ' önce';
+      const sd = $('#stDot');
+      if(sd) sd.className = 'sdot ' + (age < 720 ? 'on' : 'warn');
+    }
   } else if(retryAt > now){
     conn.classList.add('recon');
     const s = Math.max(1, Math.ceil((retryAt - now)/1000));

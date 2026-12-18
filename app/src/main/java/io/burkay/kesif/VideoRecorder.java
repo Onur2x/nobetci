@@ -28,6 +28,8 @@ public final class VideoRecorder {
     private int[] argbBuf;
     private boolean planar = false;
     private File outFile;
+    private File partFile;
+    private boolean muxerOk = false;
 
     public VideoRecorder(File outFile, int width, int height, int fps, int bitrate) {
         this.outFile = outFile;
@@ -54,7 +56,13 @@ public final class VideoRecorder {
                 f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
                 MediaCodec c = MediaCodec.createEncoderByType(MIME);
                 c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-                MediaMuxer m = new MediaMuxer(outFile.getAbsolutePath(),
+                File parent = outFile.getParentFile();
+                if (parent != null && !parent.exists()) parent.mkdirs();
+                partFile = new File(parent, outFile.getName() + ".part");
+                if (partFile.exists()) partFile.delete();
+                muxerOk = false;
+                frames = 0;
+                MediaMuxer m = new MediaMuxer(partFile.getAbsolutePath(),
                         MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
                 c.start();
                 codec = c;
@@ -110,7 +118,28 @@ public final class VideoRecorder {
             }
         } catch (Throwable ignored) {
         }
+        long written = frames;
         release();
+        try {
+            if (partFile != null) {
+                if (frames > 0 && written > 0 && muxerOk && partFile.exists() && partFile.length() > 1024) {
+                    if (outFile.exists()) outFile.delete();
+                    if (!partFile.renameTo(outFile)) {
+                        java.io.FileInputStream in = new java.io.FileInputStream(partFile);
+                        java.io.FileOutputStream out = new java.io.FileOutputStream(outFile);
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        in.close();
+                        out.close();
+                        partFile.delete();
+                    }
+                } else {
+                    partFile.delete();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
         if (frames == 0) {
             // hic kare yazilmadiysa bos/bozuk dosya birikmesin
             try {
@@ -123,10 +152,13 @@ public final class VideoRecorder {
     private void drain(boolean end) {
         try {
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            int tries = 0;
             while (true) {
                 int outIndex = codec.dequeueOutputBuffer(info, end ? 10000 : 0);
                 if (outIndex == MediaCodec.INFO_TRY_AGAIN_LATER) {
                     if (!end) return;
+                    // EOS takilirsa sonsuza kadar donme.
+                    if (++tries > 20) return;
                 } else if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     track = muxer.addTrack(codec.getOutputFormat());
                     muxer.start();
@@ -160,7 +192,10 @@ public final class VideoRecorder {
         }
         codec = null;
         try {
-            if (muxer != null && muxerStarted) muxer.stop();
+            if (muxer != null && muxerStarted) {
+                muxer.stop();
+                muxerOk = true;
+            }
         } catch (Throwable ignored) {
         }
         try {

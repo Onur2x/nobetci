@@ -64,8 +64,9 @@ public final class Status {
                     .getBoolean("night_adapt", true));
             o.put("hq", c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
                     .getBoolean("hq", true));
-            o.put("byd", !c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
-                    .getString("byd_user", "").isEmpty());
+            o.put("byd", !SecretBox.get(pr, "byd_user").isEmpty());
+            o.put("akuState", pr.getString("aku_state", "UNKNOWN"));
+            o.put("cmdKey", CmdAuth.required(c));
             o.put("alarm", c.getSharedPreferences("ayar", Context.MODE_PRIVATE)
                     .getBoolean("alarm", false));
             o.put("ai", pr.getBoolean("ai_filter", true));

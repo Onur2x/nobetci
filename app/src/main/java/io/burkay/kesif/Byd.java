@@ -238,9 +238,9 @@ public final class Byd {
 
     private static Creds creds(Context c) {
         SharedPreferences p = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
-        String u = p.getString("byd_user", "");
-        String pw = p.getString("byd_pass", "");
-        String pin = p.getString("byd_pin", "");
+        String u = SecretBox.get(p, "byd_user");
+        String pw = SecretBox.get(p, "byd_pass");
+        String pin = SecretBox.get(p, "byd_pin");
         if (u == null) u = "";
         if (pw == null) pw = "";
         if (pin == null) pin = "";

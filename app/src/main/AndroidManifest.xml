@@ -41,7 +41,7 @@
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:label="Nobetci"
         android:supportsRtl="true">
 

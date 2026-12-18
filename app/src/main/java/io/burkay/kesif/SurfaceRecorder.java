@@ -37,6 +37,9 @@ public final class SurfaceRecorder {
     private long lastPts = 0;
     private volatile long frameCount = 0;
     private SurfaceTexture tex;
+    /** Kayit once .part dosyasina yazilir; stop basarili olursa asil dosyaya tasinir. */
+    private File partFile;
+    private boolean muxerOk = false;
 
     public long frames() {
         return frameCount;
@@ -70,7 +73,12 @@ public final class SurfaceRecorder {
 
             File parent = file.getParentFile();
             if (parent != null && !parent.exists()) parent.mkdirs();
-            muxer = new MediaMuxer(file.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            frameCount = 0;
+            lastPts = 0;
+            muxerOk = false;
+            partFile = new File(parent, file.getName() + ".part");
+            if (partFile.exists()) partFile.delete();
+            muxer = new MediaMuxer(partFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
             codec.start();
 
             running = true;
@@ -86,6 +94,10 @@ public final class SurfaceRecorder {
             return st;
         } catch (Throwable t) {
             release();
+            try {
+                if (partFile != null) partFile.delete();
+            } catch (Throwable ignored) {
+            }
             return null;
         }
     }
@@ -140,12 +152,49 @@ public final class SurfaceRecorder {
             if (codec != null) codec.signalEndOfInputStream();
         } catch (Throwable ignored) {
         }
-        try {
-            if (drain != null) drain.join(1500);
-        } catch (InterruptedException ignored) {
+        // Drain thread'in EOS'u isleyip son kareleri muxer'a yazmasini bekle.
+        joinDrain(5000);
+        if (drain != null && drain.isAlive()) {
+            // Encoder takildi: kodu zorla durdurup drain'in cikmasini bekle.
+            try {
+                if (codec != null) codec.stop();
+            } catch (Throwable ignored) {
+            }
+            joinDrain(1500);
         }
         running = false;
+        long frames = frameCount;
         release();
+        // Sadece bastan sona yazilmis (muxer.stop basarili, yeterli kare) kaydi yayinla.
+        try {
+            if (partFile != null) {
+                if (muxerOk && frames > 0 && partFile.exists() && partFile.length() > 1024) {
+                    if (file.exists()) file.delete();
+                    if (!partFile.renameTo(file)) {
+                        // rename basarisizsa kopyala
+                        java.io.FileInputStream in = new java.io.FileInputStream(partFile);
+                        java.io.FileOutputStream out = new java.io.FileOutputStream(file);
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        in.close();
+                        out.close();
+                        partFile.delete();
+                    }
+                } else {
+                    partFile.delete();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        drain = null;
+    }
+
+    private void joinDrain(long ms) {
+        try {
+            if (drain != null) drain.join(ms);
+        } catch (InterruptedException ignored) {
+        }
     }
 
     private void release() {
@@ -165,7 +214,10 @@ public final class SurfaceRecorder {
         }
         codec = null;
         try {
-            if (muxer != null && muxerStarted) muxer.stop();
+            if (muxer != null && muxerStarted) {
+                muxer.stop();
+                muxerOk = true;
+            }
         } catch (Throwable ignored) {
         }
         try {

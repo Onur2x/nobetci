@@ -521,6 +521,18 @@
     </div>
   </section>
   <section class="pcard">
+    <div class="phead">Komut Güvenliği</div>
+    <div class="hint">Araç uygulamasındaki “komut anahtarı” ile aynı anahtarı girersen komutlar HMAC-SHA256 ile imzalanır; imzasız, eski veya tekrar eden komutlar araçta reddedilir. Boş bırakılırsa imza kullanılmaz.</div>
+    <div class="btnrow">
+      <input id="cmdKey" class="inp" type="password" autocomplete="off" placeholder="Komut anahtarı" />
+      <button id="cmdKeySave" class="btn-soft">Kaydet</button>
+    </div>
+    <div class="btnrow">
+      <span id="cmdKeyState" class="hint" style="flex:1">Komut imzası kapalı</span>
+      <button id="cmdKeyClear" class="btn-danger">Kaldır</button>
+    </div>
+  </section>
+  <section class="pcard">
     <div class="phead">Bildirim</div>
     <div class="hint" id="hint"></div>
     <div class="btnrow">
@@ -988,12 +1000,35 @@ function camTr(name){
   return m[name] || name || '—';
 }
 
+/* ---- komut imzasi (opsiyonel, ayarlardaki komut anahtariyla) ---- */
+const QUEUE_SAFE = {stat:1, diag:1, foto:1};   // yalnizca durum degistirmeyen komutlar kuyruklanir
+const QUEUE_TTL_MS = 10 * 60 * 1000;            // 10 dk'dan eski kuyruk komutu gonderilmez
+function cmdKey(){ try{ return (localStorage.getItem('pwa_cmdkey') || '').trim(); }catch(e){ return ''; } }
+function cmdCanon(o){
+  const keys = Object.keys(o).filter(k => k !== 'sig' && o[k] !== undefined).sort();
+  return '{' + keys.map(k => JSON.stringify(k) + ':' + JSON.stringify(o[k])).join(',') + '}';
+}
+async function signCmd(obj){
+  const key = cmdKey();
+  const o = Object.assign({}, obj);
+  if(!key) return o;
+  if(!(window.crypto && crypto.subtle)) throw new Error('komut imzası için https gerekli');
+  o.ts = Math.floor(Date.now() / 1000);
+  const rnd = new Uint8Array(12); crypto.getRandomValues(rnd);
+  o.nonce = Array.from(rnd, b => b.toString(16).padStart(2, '0')).join('');
+  const mac = await crypto.subtle.importKey('raw', new TextEncoder().encode(key), {name:'HMAC', hash:'SHA-256'}, false, ['sign']);
+  const raw = await crypto.subtle.sign('HMAC', mac, new TextEncoder().encode(o.ts + '|' + o.nonce + '|' + cmdCanon(o)));
+  o.sig = Array.from(new Uint8Array(raw), b => b.toString(16).padStart(2, '0')).join('');
+  return o;
+}
+
 /* ---- komut kuyrugu (cevrimdisi) ---- */
 function cmdQueue(){
   try{ const q = JSON.parse(localStorage.getItem('pwa_queue') || '[]'); return Array.isArray(q) ? q : []; }catch(e){ return []; }
 }
 function saveQueue(q){ try{ localStorage.setItem('pwa_queue', JSON.stringify(q)); }catch(e){} }
 function queueCmd(obj){
+  if(!QUEUE_SAFE[obj.cmd]) return;
   const q = cmdQueue();
   q.push({obj, t: Date.now()});
   if(q.length > 30) q.splice(0, q.length - 30);
@@ -1012,18 +1047,22 @@ async function flushQueue(){
   if(!q.length) return;
   flushBusy = true;
   const rest = [];
-  let sent = 0, stop = false;
+  let sent = 0, stop = false, dropped = 0;
+  const now = Date.now();
   try{
     for(const it of q){
+      // Guvenlik: durum degistiren veya suresi gecmis komutlar sonradan gonderilmez.
       if(stop){ rest.push(it); continue; }
+      if(!it || !it.obj || !QUEUE_SAFE[it.obj.cmd] || (now - (it.t || 0)) > QUEUE_TTL_MS){ dropped++; continue; }
       try{
-        const r = await fetch(server() + '/' + topic() + '-c', { method:'POST', body: JSON.stringify(it.obj), cache:'no-store' });
+        const body = JSON.stringify(await signCmd(it.obj));
+        const r = await fetch(server() + '/' + topic() + '-c', { method:'POST', body, cache:'no-store' });
         if(r.status === 429){
           flushHoldUntil = Date.now() + 120000;
           stop = true; rest.push(it); continue;
         }
         if(!r.ok){
-          if(r.status >= 400 && r.status < 500) continue;
+          if(r.status >= 400 && r.status < 500){ dropped++; continue; }
           stop = true; rest.push(it); continue;
         }
         sent++;
@@ -1031,8 +1070,11 @@ async function flushQueue(){
     }
   } finally { flushBusy = false; }
   saveQueue(rest);
-  if(sent > 0 && rest.length === 0){
-    $('#recHint').textContent = 'Bekleyen ' + sent + ' komut gönderildi.';
+  if(dropped > 0){
+    $('#recHint').textContent = 'Süresi geçen ' + dropped + ' kuyruk komutu gönderilmedi.';
+  }
+  if(sent > 0){
+    if(dropped === 0 && rest.length === 0) $('#recHint').textContent = 'Bekleyen ' + sent + ' komut gönderildi.';
     setTimeout(() => poll(), 1500);
   }
 }
@@ -1052,15 +1094,20 @@ async function sendCmd(obj, opts){
   const t = topic();
   if(!t){ throw new Error('konu yok'); }
   const t0 = performance.now();
+  const canQueue = !opts.bg && !!QUEUE_SAFE[obj.cmd];
+  let payload;
+  try{ payload = JSON.stringify(await signCmd(obj)); }
+  catch(err){ throw new Error('Komut imzalanamadı: ' + ((err && err.message) || err)); }
+  const noQueueNote = canQueue ? '' : ' — bu komut güvenlik gereği kuyruğa alınmaz, bağlantı gelince tekrar dene';
   let res;
   try{
-    res = await fetch(server() + '/' + t + '-c', { method:'POST', body: JSON.stringify(obj), cache:'no-store' });
+    res = await fetch(server() + '/' + t + '-c', { method:'POST', body: payload, cache:'no-store' });
   }catch(err){
     let queued = false;
-    if(!opts.bg){ queueCmd(obj); queued = true; }
+    if(canQueue){ queueCmd(obj); queued = true; }
     const off = (navigator.onLine === false);
     const why = off ? 'telefon çevrimdışı' : ('ağa ulaşılamadı: ' + ((err && err.message) || 'fetch hatası'));
-    throw new Error(why + (queued ? ' — komut kuyruğa alındı, bağlanınca gönderilecek' : ''));
+    throw new Error(why + (queued ? ' — komut kuyruğa alındı, bağlanınca gönderilecek' : noQueueNote));
   }
   if(!res.ok){
     let detail = '';
@@ -1070,11 +1117,11 @@ async function sendCmd(obj, opts){
       detail = String(detail || '').trim().slice(0, 120);
     }catch(e){}
     const msg = ntfyErrText(res.status, detail);
-    if(res.status >= 500 && !opts.bg){
+    if(res.status >= 500 && canQueue){
       queueCmd(obj);
       throw new Error(msg + ' — komut kuyruğa alındı, bağlanınca gönderilecek');
     }
-    throw new Error(msg);
+    throw new Error(msg + (res.status >= 500 ? noQueueNote : ''));
   }
   try{ $('#qLatency').textContent = Math.round(performance.now() - t0) + ' ms'; }catch(e){}
   return true;
@@ -1195,9 +1242,23 @@ $('#diagBtn').onclick = async () => {
 
 let diagWaitUntil = 0;
 
+function handleAck(o){
+  let a; try{ a = JSON.parse(o.message || '{}'); }catch(e){ return; }
+  if(!a || a.t !== 'ack') return;
+  const name = String(a.cmd || 'komut');
+  if(a.ok){
+    $('#recHint').textContent = 'Araç komutu aldı: ' + name;
+  } else {
+    $('#recHint').textContent = 'Araç komutu reddetti (' + name + '): ' + (a.why || 'neden yok');
+    VIB(30);
+  }
+  try{ localStorage.setItem('pwa_last_ack', JSON.stringify({cmd: name, ok: !!a.ok, why: a.why || '', t: Date.now()})); }catch(e){}
+}
+
 function addItem(o){
   if(!o || o.event !== 'message' || !o.id) return;
   if(allItems.some(x => x.id === o.id)) return;
+  if(o.title === 'ACK'){ handleAck(o); return; }
   allItems.push(o);
   if(o.title === 'TANI' && o.message){
     const box = $('#diagBox');
@@ -1647,6 +1708,32 @@ $('#pinClear').onclick = () => {
   pinStateText();
 };
 
+/* ---- komut imzasi (ayarlar) ---- */
+function cmdKeyStateText(){
+  const el = $('#cmdKeyState');
+  const k = $('#cmdKey');
+  if(k && !k.value) k.placeholder = cmdKey() ? 'Yeni anahtar (değiştirmek için)' : 'Komut anahtarı';
+  if(el) el.textContent = cmdKey()
+    ? 'Komut imzası açık — araçta da aynı anahtar yazılı olmalı.'
+    : 'Komut imzası kapalı — araç imzasız komutları kabul eder.';
+}
+$('#cmdKeySave').onclick = () => {
+  VIB();
+  const v = ($('#cmdKey').value || '').trim();
+  if(v.length < 8){ $('#cmdKeyState').textContent = 'Anahtar en az 8 karakter olmalı.'; return; }
+  try{ localStorage.setItem('pwa_cmdkey', v); }catch(e){}
+  $('#cmdKey').value = '';
+  cmdKeyStateText();
+  $('#recHint').textContent = 'Komut anahtarı kaydedildi. Araç uygulamasındaki “komut anahtarı” alanına da aynı değeri girip Kaydet’e bas.';
+};
+$('#cmdKeyClear').onclick = () => {
+  VIB();
+  if(!cmdKey()) return;
+  if(!confirm('Telefondaki komut anahtarı kaldırılsın mı? (Araçtaki anahtar da boşaltılmazsa komutlar reddedilir.)')) return;
+  try{ localStorage.removeItem('pwa_cmdkey'); }catch(e){}
+  cmdKeyStateText();
+};
+
 /* ---- bildirim izni ---- */
 function notifStateText(){
   const s = $('#notifState');
@@ -1901,6 +1988,7 @@ if('serviceWorker' in navigator){
 applyTheme();
 renderVeh();
 pinStateText();
+cmdKeyStateText();
 notifStateText();
 if(hasPin()) showLock();
 tickLive();

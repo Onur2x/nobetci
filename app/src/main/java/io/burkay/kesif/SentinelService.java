@@ -150,6 +150,57 @@ public class SentinelService extends Service {
         super.onTaskRemoved(rootIntent);
     }
 
+    private volatile String akuState = "";
+
+    private static boolean akuValid(double v) {
+        return v >= 8.0 && v <= 20.0;
+    }
+
+    private void setAkuState(SharedPreferences pr, String st) {
+        if (!st.equals(akuState)) {
+            akuState = st;
+            log("aku durum: " + st);
+        }
+        if (!st.equals(pr.getString("aku_state", ""))) {
+            pr.edit().putString("aku_state", st).apply();
+        }
+    }
+
+    /**
+     * 12V koruma kontrolu (fail-safe): okunamayan voltajda koruma baslatilmaz ve
+     * onceki karar korunur; dusuk okuma iki kez teyit edilmeden kayit durdurulmaz.
+     * true = park kaydi durdurulmali.
+     */
+    private boolean akuCheckStop(SharedPreferences pr) {
+        double aku = Vehicle.auxVolt(this);
+        if (!akuValid(aku)) {
+            setAkuState(pr, pr.getBoolean("aku_low", false) ? "LOW_HOLD" : "UNKNOWN");
+            return false;
+        }
+        if (aku < AKU_LOW_V) {
+            try {
+                Thread.sleep(1200);
+            } catch (InterruptedException ignored) {
+            }
+            double a2 = Vehicle.auxVolt(this);
+            if (akuValid(a2) && a2 < AKU_LOW_V) {
+                if (!pr.getBoolean("aku_low", false)) {
+                    log("aku dusuk: " + String.format(Locale.US, "%.1fV / %.1fV", aku, a2)
+                            + " -> park duraklatildi");
+                    pr.edit().putBoolean("aku_low", true).apply();
+                    warnAku(a2);
+                }
+                setAkuState(pr, "LOW");
+                return true;
+            }
+            // Ikinci okuma dusuk degil/okunamadi: duraklatma yok.
+            setAkuState(pr, pr.getBoolean("aku_low", false) ? "LOW_HOLD" : "UNKNOWN");
+            return false;
+        }
+        setAkuState(pr, aku >= AKU_RESUME_V ? "OK" : "WARN");
+        return false;
+    }
+
     private void loop() {
         log("loop basladi");
         try {
@@ -166,11 +217,7 @@ public class SentinelService extends Service {
                 SharedPreferences pr = getSharedPreferences("ayar", Context.MODE_PRIVATE);
                 // Surus sirasinda sarj oluyor zaten; aku korumasi yalniz park modunda.
                 if (!dashcam && pr.getBoolean("aku_guard", true)) {
-                    double aku = Vehicle.auxVolt(this);
-                    if (aku > 0 && aku < AKU_LOW_V) {
-                        log("aku dusuk: " + String.format(Locale.US, "%.1fV", aku) + " -> park duraklatildi");
-                        pr.edit().putBoolean("aku_low", true).apply();
-                        warnAku(aku);
+                    if (akuCheckStop(pr)) {
                         ControlLoop.sendStatusAsync(this);
                         running = false;
                         stopSelf();

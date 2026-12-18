@@ -92,6 +92,7 @@ public class MainActivity extends Activity {
     private SeekBar sensBar;
     private EditText topicEdit;
     private EditText serverEdit;
+    private EditText cmdKeyEdit;
 
     private boolean started = false;
     private boolean sentryOn = false;
@@ -234,6 +235,7 @@ public class MainActivity extends Activity {
     }
 
     private void loadNtfy() {
+        SecretBox.migrate(prefs);
         String srv = Ntfy.fromPrefs(prefs);
         String tp = prefs.getString("ntfy_topic", "");
         if (tp.trim().isEmpty()) tp = Ntfy.DEFAULT_TOPIC;
@@ -875,6 +877,9 @@ public class MainActivity extends Activity {
         colAyar.addView(serverEdit, block(0, 0, 0, 6));
         topicEdit = Ui.input(this, "ntfy konu", 10f);
         colAyar.addView(topicEdit, block(0, 0, 0, 6));
+        cmdKeyEdit = Ui.input(this, "komut anahtari (bos = imzasiz)", 10f);
+        cmdKeyEdit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        colAyar.addView(cmdKeyEdit, block(0, 0, 0, 6));
         Button saveBtn = Ui.button(this, "Kaydet", 12f);
         colAyar.addView(saveBtn, block(0, 0, 0, 8));
 
@@ -887,9 +892,9 @@ public class MainActivity extends Activity {
         final EditText bydPinEdit = Ui.input(this, "BYD kontrol PIN", 10f);
         bydPinEdit.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         colAyar.addView(bydPinEdit, block(0, 0, 0, 6));
-        bydUserEdit.setText(prefs.getString("byd_user", ""));
-        bydPassEdit.setText(prefs.getString("byd_pass", ""));
-        bydPinEdit.setText(prefs.getString("byd_pin", ""));
+        bydUserEdit.setText(SecretBox.get(prefs, "byd_user"));
+        bydPassEdit.setText(SecretBox.get(prefs, "byd_pass"));
+        bydPinEdit.setText(SecretBox.get(prefs, "byd_pin"));
         Button bydSaveBtn = Ui.button(this, "Kaydet", 12f);
         colAyar.addView(bydSaveBtn, block(0, 0, 0, 8));
 
@@ -910,6 +915,7 @@ public class MainActivity extends Activity {
         serverEdit.setText(Ntfy.fromPrefs(prefs));
         String tp = prefs.getString("ntfy_topic", "");
         topicEdit.setText(tp.isEmpty() ? Ntfy.DEFAULT_TOPIC : tp);
+        cmdKeyEdit.setText(prefs.getString("cmd_key", ""));
 
         // ================= SAG PANEL: durum + kameralar =================
         LinearLayout right = new LinearLayout(this);
@@ -1050,9 +1056,12 @@ public class MainActivity extends Activity {
             if (sTopic.isEmpty()) { sTopic = Ntfy.DEFAULT_TOPIC; topicEdit.setText(sTopic); }
             sAddr = Ntfy.norm(sAddr);
             serverEdit.setText(sAddr);
+            String sKey = cmdKeyEdit.getText().toString().trim();
+            cmdKeyEdit.setText(sKey);
             prefs.edit()
                     .putString("ntfy_server", sAddr)
                     .putString("ntfy_topic", sTopic)
+                    .putString("cmd_key", sKey)
                     .apply();
             loadNtfy();
             lastCmdSince = System.currentTimeMillis() / 1000;
@@ -1061,11 +1070,11 @@ public class MainActivity extends Activity {
                     + " | kayit: " + Store.describe(this));
         });
         bydSaveBtn.setOnClickListener(v -> {
-            prefs.edit()
-                    .putString("byd_user", bydUserEdit.getText().toString().trim())
-                    .putString("byd_pass", bydPassEdit.getText().toString())
-                    .putString("byd_pin", bydPinEdit.getText().toString().trim())
-                    .apply();
+            android.content.SharedPreferences.Editor ed = prefs.edit();
+            SecretBox.put(ed, "byd_user", bydUserEdit.getText().toString().trim());
+            SecretBox.put(ed, "byd_pass", bydPassEdit.getText().toString());
+            SecretBox.put(ed, "byd_pin", bydPinEdit.getText().toString().trim());
+            ed.apply();
             setStatus("byd kaydedildi");
             sendStatusNow();
         });

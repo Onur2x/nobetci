@@ -66,6 +66,16 @@ public final class Updater {
                 step(cb, "Indiriliyor: " + tag);
                 download(url, out, cb);
 
+                if (size > 0 && out.length() != size) {
+                    step(cb, "Indirilen APK boyutu uyusmuyor; kurulum iptal");
+                    out.delete();
+                    return;
+                }
+                if (!sameSignature(c, out)) {
+                    step(cb, "APK imzasi kurulu uygulamayla uyusmuyor; kurulum iptal");
+                    out.delete();
+                    return;
+                }
                 int newVc = apkVersionCode(c, out);
                 int curVc = installedVersionCode(c);
                 if (newVc <= 0) {
@@ -126,7 +136,27 @@ public final class Updater {
         return new JSONObject(new String(bos.toByteArray(), "UTF-8"));
     }
 
+    /** Indirilen APK bizim imza anahtarimizla imzali mi ve ayni paket mi? */
+    static boolean sameSignature(Context c, File apk) {
+        try {
+            PackageManager pm = c.getPackageManager();
+            PackageInfo cur = pm.getPackageInfo(c.getPackageName(), PackageManager.GET_SIGNATURES);
+            PackageInfo arc = pm.getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNATURES);
+            if (cur == null || arc == null) return false;
+            if (!c.getPackageName().equals(arc.packageName)) return false;
+            if (cur.signatures == null || arc.signatures == null) return false;
+            if (cur.signatures.length == 0 || arc.signatures.length != cur.signatures.length) return false;
+            for (int i = 0; i < cur.signatures.length; i++) {
+                if (!cur.signatures[i].equals(arc.signatures[i])) return false;
+            }
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private static void download(String u, File out, Callback cb) throws Exception {
+        if (u == null || !u.startsWith("https://")) throw new Exception("guvensiz guncelleme adresi");
         HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
         c.setInstanceFollowRedirects(true);
         c.setConnectTimeout(15000);
@@ -176,6 +206,7 @@ public final class Updater {
     /** Indirilmis APK'yi sistem kurulum ekraniyla acar (on plandan cagrilmali). */
     public static String openInstaller(Context c, File apk) {
         if (apk == null || !apk.exists()) return "APK yok (once Guncelle'ye bas)";
+        if (!sameSignature(c, apk)) return "APK imzasi uyusmuyor; kurulum iptal";
         return install(c, apk);
     }
 

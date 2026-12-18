@@ -34,11 +34,11 @@ public class ServiceWatchdog extends BroadcastReceiver {
                 } else if (p.getBoolean("aku_low", false)) {
                     // Aku korumasi: voltaj hala dusukse baslatma; duzeldiyse devam et.
                     double v = Vehicle.auxVolt(c);
-                    if (v > 0 && v < SentinelService.AKU_RESUME_V) {
-                        // hala dusuk: bekleme durumunda kal
-                    } else {
-                        p.edit().putBoolean("aku_low", false).apply();
+                    if (v >= SentinelService.AKU_RESUME_V && v <= 20.0) {
+                        p.edit().putBoolean("aku_low", false).putString("aku_state", "OK").apply();
                         SentinelService.start(c);
+                    } else {
+                        // Hala dusuk ya da voltaj okunamiyor: guvenli tarafta (duraklatilmis) kal.
                     }
                 } else {
                     SentinelService.start(c);

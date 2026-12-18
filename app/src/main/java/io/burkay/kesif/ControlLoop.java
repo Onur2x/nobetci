@@ -258,6 +258,14 @@ public final class ControlLoop {
             return;
         }
         String cmd = cj.optString("cmd", "");
+        if (cmd.isEmpty()) return;
+        final String cid = o.optString("id", "");
+        String why = CmdAuth.verify(c, cj, System.currentTimeMillis() / 1000);
+        if (why != null) {
+            Trace.log(c, "komut", "reddedildi cmd=" + cmd + " neden=" + why);
+            ack(c, cmd, cid, false, why);
+            return;
+        }
         if ("stat".equals(cmd)) {
             sendStatus();
         } else if ("diag".equals(cmd)) {
@@ -401,8 +409,38 @@ public final class ControlLoop {
                 pr.edit().putBoolean("ai_filter", val).apply();
             }
             sendStatus();
+        } else {
+            Trace.log(c, "komut", "bilinmeyen cmd=" + cmd);
+            ack(c, cmd, cid, false, "bilinmeyen komut");
+            lastCmdId = idNum;
+            return;
         }
+        ack(c, cmd, cid, true, "");
         lastCmdId = idNum;
+    }
+
+    /** Komut alindigini/reddedildigini telefona bildirir (PWA: gonderildi != arac aldi). */
+    private static void ack(Context c, String cmd, String cid, boolean ok, String why) {
+        try {
+            final String srv = server(c);
+            final String tp = topic(c);
+            JSONObject a = new JSONObject();
+            a.put("t", "ack");
+            a.put("cmd", cmd);
+            a.put("cid", cid == null ? "" : cid);
+            a.put("ok", ok);
+            if (why != null && !why.isEmpty()) a.put("why", why);
+            final String body = a.toString();
+            Thread t = new Thread(() -> {
+                try {
+                    Ntfy.sendRaw(srv, tp, "ACK", body);
+                } catch (Throwable ignored) {
+                }
+            }, "cmd-ack");
+            t.setDaemon(true);
+            t.start();
+        } catch (Throwable ignored) {
+        }
     }
 
     /** DURUM'u cagiran thread'i bloklamadan ayri bir thread'de gonderir. */

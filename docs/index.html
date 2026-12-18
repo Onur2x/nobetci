@@ -837,19 +837,32 @@ function queueCmd(obj){
     }
   }catch(e){}
 }
+let flushBusy = false, flushHoldUntil = 0;
 async function flushQueue(){
-  if(!navigator.onLine) return;
+  if(flushBusy || !navigator.onLine) return;
+  if(Date.now() < flushHoldUntil) return;
   const q = cmdQueue();
   if(!q.length) return;
+  flushBusy = true;
   const rest = [];
-  let sent = 0;
-  for(const it of q){
-    try{
-      const r = await fetch(server() + '/' + topic() + '-c', { method:'POST', body: JSON.stringify(it.obj) });
-      if(!r.ok) throw new Error('HTTP ' + r.status);
-      sent++;
-    }catch(e){ rest.push(it); }
-  }
+  let sent = 0, stop = false;
+  try{
+    for(const it of q){
+      if(stop){ rest.push(it); continue; }
+      try{
+        const r = await fetch(server() + '/' + topic() + '-c', { method:'POST', body: JSON.stringify(it.obj), cache:'no-store' });
+        if(r.status === 429){
+          flushHoldUntil = Date.now() + 120000;
+          stop = true; rest.push(it); continue;
+        }
+        if(!r.ok){
+          if(r.status >= 400 && r.status < 500) continue;
+          stop = true; rest.push(it); continue;
+        }
+        sent++;
+      }catch(e){ stop = true; rest.push(it); }
+    }
+  } finally { flushBusy = false; }
   saveQueue(rest);
   if(sent > 0 && rest.length === 0){
     $('#recHint').textContent = 'Bekleyen ' + sent + ' komut gönderildi.';
@@ -860,19 +873,44 @@ window.addEventListener('online', () => { flushQueue(); if(!streaming) startStre
 setInterval(flushQueue, 30000);
 
 /* ---- telefonden komut ---- */
-async function sendCmd(obj){
+function ntfyErrText(status, detail){
+  const d = detail ? (' — ' + detail) : '';
+  if(status === 429) return 'ntfy günlük mesaj/hız limiti doldu (HTTP 429)' + d;
+  if(status === 401 || status === 403) return 'ntfy erişimi reddedildi (HTTP ' + status + ')' + d;
+  if(status >= 500) return 'ntfy sunucu hatası (HTTP ' + status + ')' + d;
+  return 'ntfy isteği reddedildi (HTTP ' + status + ')' + d;
+}
+async function sendCmd(obj, opts){
+  opts = opts || {};
   const t = topic();
   if(!t){ throw new Error('konu yok'); }
   const t0 = performance.now();
+  let res;
   try{
-    const res = await fetch(server() + '/' + t + '-c', { method:'POST', body: JSON.stringify(obj) });
-    if(!res.ok) throw new Error('HTTP ' + res.status);
-    try{ $('#qLatency').textContent = Math.round(performance.now() - t0) + ' ms'; }catch(e){}
-    return true;
+    res = await fetch(server() + '/' + t + '-c', { method:'POST', body: JSON.stringify(obj), cache:'no-store' });
   }catch(err){
-    queueCmd(obj);
-    throw new Error('çevrimdışı — kuyruğa alındı, bağlanınca gönderilecek');
+    let queued = false;
+    if(!opts.bg){ queueCmd(obj); queued = true; }
+    const off = (navigator.onLine === false);
+    const why = off ? 'telefon çevrimdışı' : ('ağa ulaşılamadı: ' + ((err && err.message) || 'fetch hatası'));
+    throw new Error(why + (queued ? ' — komut kuyruğa alındı, bağlanınca gönderilecek' : ''));
   }
+  if(!res.ok){
+    let detail = '';
+    try{
+      const tx = await res.text();
+      try{ const j = JSON.parse(tx); detail = j.error || tx; }catch(e){ detail = tx; }
+      detail = String(detail || '').trim().slice(0, 120);
+    }catch(e){}
+    const msg = ntfyErrText(res.status, detail);
+    if(res.status >= 500 && !opts.bg){
+      queueCmd(obj);
+      throw new Error(msg + ' — komut kuyruğa alındı, bağlanınca gönderilecek');
+    }
+    throw new Error(msg);
+  }
+  try{ $('#qLatency').textContent = Math.round(performance.now() - t0) + ' ms'; }catch(e){}
+  return true;
 }
 
 $('#recBtn').onclick = async () => {
@@ -1116,14 +1154,14 @@ function statTick(){
   const now = Date.now();
   if(now - lastStat > 300000){
     lastStat = now;
-    sendCmd({cmd:'stat'}).catch(()=>{});
+    sendCmd({cmd:'stat'}, {bg:true}).catch(()=>{});
   }
 }
 setInterval(() => { statTick(); }, 30000);
 
 /* Elle yenile: stream'i yeniden baslat + durum iste */
 async function poll(){
-  sendCmd({cmd:'stat'}).catch(()=>{});
+  sendCmd({cmd:'stat'}, {bg:true}).catch(()=>{});
   if(!streaming) startStream();
 }
 

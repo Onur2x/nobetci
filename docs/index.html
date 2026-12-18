@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Burkay Nöbetçi</title>
 <meta name="theme-color" content="#070c14" />
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+<meta http-equiv="Pragma" content="no-cache" />
+<meta http-equiv="Expires" content="0" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="apple-mobile-web-app-title" content="Nöbetçi" />
@@ -750,8 +753,8 @@ function renderStatus(){
   }
   const age = o._time ? (Date.now()/1000 - o._time) : 9999;
   const live = age < 720; // arac durumu 10 dk'da bir yayinlar
-  dot.className = 'sdot ' + (live ? 'on' : 'off');
-  txt.textContent = 'Bağlı · ' + fmtAge(age) + ' önce';
+  dot.className = 'sdot ' + (live ? 'on' : 'warn');
+  txt.textContent = (live ? 'Bağlı · ' : 'Son veri · ') + fmtAge(age) + ' önce';
 
   const wq = wifiQuality(o.wifi);
   $('#stWifi').textContent = o.wifiOn ? (o.wifi + ' dBm (' + wq.t + ')') : 'kapalı';
@@ -1359,9 +1362,10 @@ function tickLive(){
     conn.classList.remove('recon');
     if(o && o._time){
       const age = Math.max(0, now/1000 - o._time);
-      txt.textContent = 'Bağlı · ' + fmtAge(age) + ' önce';
+      const fresh = age < 720;
+      txt.textContent = (fresh ? 'Bağlı · ' : 'Son veri · ') + fmtAge(age) + ' önce';
       const sd = $('#stDot');
-      if(sd) sd.className = 'sdot ' + (age < 720 ? 'on' : 'warn');
+      if(sd) sd.className = 'sdot ' + (fresh ? 'on' : 'warn');
     }
   } else if(retryAt > now){
     conn.classList.add('recon');
@@ -1673,10 +1677,26 @@ document.addEventListener('keydown', e => {
 
 /* ---- service worker mesajlari ---- */
 if('serviceWorker' in navigator){
+  const hadController = !!navigator.serviceWorker.controller;
+  let swReloaded = false;
+  const reloadOnce = () => {
+    if(swReloaded) return;
+    swReloaded = true;
+    location.reload();
+  };
   navigator.serviceWorker.addEventListener('message', e => {
     if(e.data && e.data.type === 'flush-queue') flushQueue();
+    if(e.data && e.data.type === 'sw-updated' && hadController) reloadOnce();
   });
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if(hadController) reloadOnce();
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    try{
+      reg.update().catch(() => {});
+      setInterval(() => reg.update().catch(() => {}), 60000);
+    }catch(e){}
+  }).catch(() => {});
 }
 
 /* ---- baslangic ---- */

@@ -89,6 +89,9 @@ public class MainActivity extends Activity {
     private LinearLayout colNobet;
     private LinearLayout colPark;
     private LinearLayout colAyar;
+    private ScrollView scNobet;
+    private ScrollView scPark;
+    private ScrollView scAyar;
     private SeekBar sensBar;
     private EditText topicEdit;
     private EditText serverEdit;
@@ -771,6 +774,8 @@ public class MainActivity extends Activity {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.HORIZONTAL);
 
+        // Sol kolon kaydirilabilir olmali: AYARLAR icerigi kucuk ekranlarda tasarsa
+        // alttaki dugmeler (orn. Guncelle) ekran disinda kalmasin.
         FrameLayout left = new FrameLayout(this);
         colNobet = new LinearLayout(this);
         colNobet.setOrientation(LinearLayout.VERTICAL);
@@ -778,11 +783,25 @@ public class MainActivity extends Activity {
         colPark.setOrientation(LinearLayout.VERTICAL);
         colAyar = new LinearLayout(this);
         colAyar.setOrientation(LinearLayout.VERTICAL);
-        left.addView(colNobet, new FrameLayout.LayoutParams(
+        scNobet = new ScrollView(this);
+        scPark = new ScrollView(this);
+        scAyar = new ScrollView(this);
+        for (ScrollView sc : new ScrollView[]{scNobet, scPark, scAyar}) {
+            sc.setFillViewport(true);
+            sc.setVerticalScrollBarEnabled(true);
+            sc.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        }
+        scNobet.addView(colNobet, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        scPark.addView(colPark, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        scAyar.addView(colAyar, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        left.addView(scNobet, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        left.addView(colPark, new FrameLayout.LayoutParams(
+        left.addView(scPark, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        left.addView(colAyar, new FrameLayout.LayoutParams(
+        left.addView(scAyar, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // ===== SEKME: NOBET (ekranli nobetci modu) =====
@@ -896,7 +915,19 @@ public class MainActivity extends Activity {
         bydPassEdit.setText(SecretBox.get(prefs, "byd_pass"));
         bydPinEdit.setText(SecretBox.get(prefs, "byd_pin"));
         Button bydSaveBtn = Ui.button(this, "Kaydet", 12f);
-        colAyar.addView(bydSaveBtn, block(0, 0, 0, 8));
+        colAyar.addView(bydSaveBtn, block(0, 0, 0, 6));
+        Button bydTestBtn = Ui.button(this, "BYD girisi test et", 11f);
+        colAyar.addView(bydTestBtn, block(0, 0, 0, 8));
+        bydTestBtn.setOnClickListener(v -> {
+            setStatus("BYD girisi deneniyor...");
+            new Thread(() -> {
+                String r = Byd.vin(this);
+                runOnUiThread(() -> {
+                    setStatus("BYD testi: " + r);
+                    sendStatusNow();
+                });
+            }, "byd-test").start();
+        });
 
         sectionLabel(colAyar, "SISTEM");
         aiBtn = Ui.button(this, "", 11f);
@@ -1298,10 +1329,10 @@ public class MainActivity extends Activity {
 
     /** Sekme degistirir: ilgili kolonu gosterir, sekme dugmelerini isaretler. */
     private void showTab(int which) {
-        if (colNobet == null || colPark == null || colAyar == null) return;
-        colNobet.setVisibility(which == 0 ? View.VISIBLE : View.GONE);
-        colPark.setVisibility(which == 1 ? View.VISIBLE : View.GONE);
-        colAyar.setVisibility(which == 2 ? View.VISIBLE : View.GONE);
+        if (scNobet == null || scPark == null || scAyar == null) return;
+        scNobet.setVisibility(which == 0 ? View.VISIBLE : View.GONE);
+        scPark.setVisibility(which == 1 ? View.VISIBLE : View.GONE);
+        scAyar.setVisibility(which == 2 ? View.VISIBLE : View.GONE);
         Ui.setToggle(tabNobet, this, which == 0, Ui.ACCENT);
         Ui.setToggle(tabPark, this, which == 1, Ui.ACCENT);
         Ui.setToggle(tabAyar, this, which == 2, Ui.ACCENT);

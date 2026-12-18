@@ -226,6 +226,9 @@
   .tgl.warn{background:rgba(255,176,32,.14);color:var(--warn);border-color:rgba(255,176,32,.4)}
   .tgl.warn::before{background:var(--warn);box-shadow:0 0 8px var(--warn)}
   .tgl:active{transform:scale(.98)}
+  .bydres{font-size:11.5px;line-height:1.5;padding:9px 11px;border-radius:11px;margin-top:8px;
+    border:1px solid var(--line);background:var(--card2, rgba(255,255,255,.04));word-break:break-word}
+  .bydres a{color:var(--accent);font-weight:650}
   #pkStat{font-size:11.5px;color:var(--muted);line-height:1.5;padding:9px 11px;border-radius:11px;
     background:rgba(255,255,255,.03);border:1px solid var(--line);font-variant-numeric:tabular-nums}
 
@@ -460,6 +463,7 @@
       <button id="pkAi" class="tgl">AI filtresi: —</button>
     </div>
     <div id="pkStat">Araç durumu bekleniyor…</div>
+    <div id="bydResult" class="bydres" style="display:none"></div>
     <div class="hint">Düğme basınca komut araca gider; araç yanıtı gelince durum tazelenir. Sürüş kaydı açıkken bildirimler susar, ekran kapanınca park nöbetine döner.</div>
   </section>
  </div>
@@ -1255,11 +1259,52 @@ function handleAck(o){
   try{ localStorage.setItem('pwa_last_ack', JSON.stringify({cmd: name, ok: !!a.ok, why: a.why || '', t: Date.now()})); }catch(e){}
 }
 
+function latestByd(){
+  for(const it of allItems){ if(it.title === 'BYD' && it.message) return it; }
+  return null;
+}
+/* BYD bulut yaniti: 'ok ...' (konum linki olabilir) veya 'hata: ...' (orn. 3008 yanlis e-posta/parola) */
+function renderBydResult(){
+  const el = $('#bydResult'); if(!el) return;
+  const it = latestByd();
+  if(!it){ el.style.display='none'; return; }
+  const msg = String(it.message || '');
+  const m = msg.match(/https:\/\/maps\.google\.com\/\?q=[-\d.,]+/);
+  el.style.display = 'block';
+  el.style.color = '';
+  if(msg.indexOf('ok ') === 0){
+    if(m){
+      const coords = msg.replace(m[0], '').replace(/^ok\s*/, '').trim();
+      el.innerHTML = 'BYD konum: <a href="' + esc(m[0]) + '" target="_blank" rel="noopener">Haritada aç</a>'
+        + (coords ? ' <span style="color:var(--muted)">(' + esc(coords) + ')</span>' : '')
+        + ' <span style="color:var(--muted)">' + esc(fmtFull(it.time || 0).slice(-8)) + '</span>';
+    } else {
+      el.textContent = 'BYD: ' + msg + ' · ' + fmtFull(it.time || 0).slice(-8);
+    }
+  } else {
+    let extra = '';
+    if(/Wrong email or password|\(kod 3008\)/i.test(msg)){
+      extra = ' — Araçtaki uygulamada AYARLAR > BYD HESABI bölümüne e-posta ve parolayı yeniden girip Kaydet\'e bas.';
+    }
+    el.style.color = 'var(--danger)';
+    el.textContent = 'BYD: ' + msg + extra;
+  }
+}
+
 function addItem(o){
   if(!o || o.event !== 'message' || !o.id) return;
   if(allItems.some(x => x.id === o.id)) return;
   if(o.title === 'ACK'){ handleAck(o); return; }
   allItems.push(o);
+  if(o.title === 'BYD' && o.message){
+    const msg = String(o.message);
+    if(msg.indexOf('ok ') === 0){
+      $('#recHint').textContent = 'Araç: ' + msg;
+    } else {
+      $('#recHint').textContent = 'BYD hatası: ' + msg;
+    }
+    renderBydResult();
+  }
   if(o.title === 'TANI' && o.message){
     const box = $('#diagBox');
     if(box){ box.style.display='block'; box.textContent = o.message; }
@@ -1272,6 +1317,7 @@ function addItem(o){
   allItems.sort((a,b)=> (b.time||0)-(a.time||0));
   if(allItems.length > 400) allItems = allItems.slice(0, 400);
   renderRadar(); renderStatus(); renderFeed();
+  renderBydResult();
   if(liveCam) renderLive();
   try{
     const isStatus = o.title === 'TANI' || ((o.message||'') + ' ' + (o.title||'')).indexOf('"t":"st"') !== -1;

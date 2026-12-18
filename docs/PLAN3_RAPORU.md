@@ -194,15 +194,24 @@ CI: `.github/workflows/build.yml` yeniden düzenlendi:
 2. `build` job (`needs: test`): secret doğrulama → keystore'u `RUNNER_TEMP`'e
    `chmod 600` ile yazma (loglamadan) → `assembleDebug` → geçici keystore
    silme → APK artifact → GitHub Release (`build-N`).
-İlk CI koşusu (run 50388797449 / 50388803847): `test` job'unun guard, Node
-testleri ve kurulum adımları geçti; `Java unit tests` adımı başarısız oldu.
-Neden: `app/build.gradle` imza guard'ı `bundleDebugClassesToCompileJar` ara
-görevini de yakalayıp imza secret'ı yokken hata veriyordu. Guard deseni
-`^(assemble|bundle).*(Debug|Release)$` veya `^package.*(Debug|Release)(AndroidTest)?$`
-olarak daraltıldı. Düzeltme gerçek Gradle 8.9 + JDK 17 + Android SDK 34 ile
-bu makinede `gradle :app:testDebugUnitTest` çalıştırılarak doğrulandı:
-5 test sınıfı, 28 test, 0 hata, 0 atlanan. Bu düzeltmenin CI sonucu ikinci
-push'ta ayrıca doğrulanacak.
+CI koşuları:
+- İlk koşu (commit `46bb333`, run 50388797449 / 50388803847): `test` job'unun
+  guard, Node testleri ve kurulum adımları geçti; `Java unit tests` başarısız
+  oldu. Neden: `app/build.gradle` imza guard'ı `bundleDebugClassesToCompileJar`
+  ara görevini de yakalayıp imza secret'ı yokken hata veriyordu. Guard deseni
+  `^(assemble|bundle).*(Debug|Release)$` veya `^package.*(Debug|Release)(AndroidTest)?$`
+  olarak daraltıldı. Düzeltme gerçek Gradle 8.9 + JDK 17 + Android SDK 34 ile
+  bu makinede `gradle :app:testDebugUnitTest` çalıştırılarak doğrulandı:
+  5 test sınıfı, 28 test, 0 hata, 0 atlanan.
+- İkinci koşu (commit `8993342`, run 50395577409 / 50395586628):
+  **`test` job => success** (her iki repoda; guard + 9 Node testi + 28 Java
+  testi CI'da geçti). `build` job'u `Validate signing secrets` adımında
+  bilinçli olarak başarısız: GitHub Secrets
+  (`NOBETCI_KEYSTORE_BASE64`, `NOBETCI_STORE_PASSWORD`,
+  `NOBETCI_KEY_PASSWORD`, `NOBETCI_KEY_ALIAS`) tanımlı değil. Bu ortamda
+  `gh`/token olmadığı için secret kurulamadı; secret'lar eklendiğinde `build`
+  job'u release üretecektir. `build` başarısız olduğu için CI'dan yeni release
+  yayınlanmadı.
 
 NOT TESTED: recording EOS/shutdown, incomplete MP4 cleanup (gerçek
 MediaExtractor), hardware kayıt senaryoları. Kapsam yüzdesi ölçülmedi (jacoco

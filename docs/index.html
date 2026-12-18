@@ -1377,6 +1377,11 @@ function addItem(o){
     const box = $('#diagBox');
     if(box){ box.style.display='block'; box.textContent = '[' + o.title + '] ' + o.message; }
   }
+  if((o.title === 'HAL' || o.title === 'ADBTANI') && o.message){
+    const box = $('#diagBox');
+    if(box){ box.style.display='block'; box.textContent = '[' + o.title + '] ' + o.message; }
+    diagWaitUntil = 0;
+  }
   allItems.sort((a,b)=> (b.time||0)-(a.time||0));
   if(allItems.length > 400) allItems = allItems.slice(0, 400);
   renderRadar(); renderStatus(); renderFeed();
@@ -1387,7 +1392,7 @@ function addItem(o){
     // Gizlilik: kilit ekrani bildiriminde konum/BYD yaniti/tani/kamera URL'si gibi
     // hassas ayrintilar gosterilmez; yalnizca "uygulamayi ac" denir.
     const sensitive = o.title === 'BYD' || o.title === 'KURULUM' || o.title === 'TEMIZLENDI'
-      || o.title === 'TANI' || !!o.attachment;
+      || o.title === 'TANI' || o.title === 'HAL' || o.title === 'ADBTANI' || !!o.attachment;
     if(!isStatus && document.hidden && 'Notification' in window && Notification.permission === 'granted'){
       const n = new Notification('Nöbetçi · ' + (o.title || 'Olay'), {
         body: sensitive ? 'Ayrıntı için uygulamayı aç.' : (o.message || '').slice(0, 100),

@@ -94,6 +94,14 @@ public final class Status {
             o.put("statFailAgo", failMs > 0 ? (now - failMs) / 1000 : -1);
             o.put("statRes", pr.getString("status_last", ""));
             o.put("streamRes", pr.getString("stream_last", ""));
+            long halTs = pr.getLong("hal_ts", 0);
+            o.put("halAgo", halTs > 0 ? (now - halTs) / 1000 : -1);
+            o.put("halFound", pr.getInt("hal_found", 0));
+            o.put("halRead", pr.getInt("hal_read", 0));
+            o.put("halDenied", pr.getInt("hal_denied", 0));
+            String hs = pr.getString("hal_summary", "");
+            int nl = hs.indexOf('\n');
+            o.put("halRes", nl >= 0 ? hs.substring(0, nl) : hs);
             o.put("ts", now / 1000);
             return o.toString();
         } catch (Throwable t) {
@@ -132,6 +140,16 @@ public final class Status {
                 .append(" | soc=").append(Vehicle.soc(c))
                 .append(" 12V=").append(Vehicle.auxVolt(c))
                 .append(" km=").append(Vehicle.range(c)).append('\n');
+        long halTs = pr.getLong("hal_ts", 0);
+        String halSummary = pr.getString("hal_summary", "");
+        if (halTs > 0 && !halSummary.isEmpty()) {
+            sb.append("--- HAL kesfi (")
+                    .append(halTs > 0 ? ((now - halTs) / 1000) + "sn once" : "hic")
+                    .append(", izin_taklidi=YOK) ---\n")
+                    .append(halSummary).append('\n');
+        } else {
+            sb.append("--- HAL kesfi: henuz yapilmadi ---\n");
+        }
         sb.append("--- dosyalar ---\n").append(listPark(c)).append('\n');
         String ev = Diag.tail(c, 1200);
         if (!ev.isEmpty()) sb.append("--- olaylar (son) ---\n").append(ev).append('\n');

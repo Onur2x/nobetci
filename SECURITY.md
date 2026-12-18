@@ -72,3 +72,12 @@ durum (ayrıntılı kanıt ve kalan riskler: `docs/PLAN3_RAPORU.md`).
 - **Eski sabit imza anahtarı depo çalışma dizininde (izlenmeyen) dosya olarak
   durabilir:** Silinmesi kullanıcı onayına bağlıdır; artık hiçbir derleme/CI
   onu kullanmaz.
+- **BYD sahte izin yaklaşımı kaldırıldı (Plan4 Aşama 1):** `BydPermissionContext`
+  artık `BYDAUTO_*` izinlerini `GRANTED` göstermez; yalnızca passthrough
+  `ContextWrapper`'dır (`@Deprecated`). `Vehicle` ve `AndroidHal` gerçek uygulama
+  `Context`'i ile çalışır; izin reddi `PERMISSION_DENIED`/`izin_yok` olarak
+  raporlanır. Yeni `hal` keşif komutu yalnızca metadata ve salt-okunur
+  getter'ları dener; yazma komutu yoktur. `hal_discovery.json` ve `HAL`/`ADBTANI`
+  yanıtları cihaz yapılandırması (sınıf/metot adları, firmware, izinler) içerir;
+  ntfy konusuna gittiği için diğer tanı verileriyle aynı gizlilik sınırına tabidir
+  (bildirimlerde maskelenir). Ayrıntı: `docs/PLAN4_ASAMA1_2_RAPORU.md`.

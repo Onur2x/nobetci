@@ -377,6 +377,66 @@ public final class ControlLoop {
                 SentinelService.stop(c);
             }
             sendStatus();
+        } else if ("hal".equals(cmd)) {
+            // Plan4 Asama 2: BYD HAL kesfi (salt-okunur). Izin taklidi yok.
+            final Context hc = c;
+            new Thread(() -> {
+                String res;
+                boolean okRes;
+                String whyH = "";
+                try {
+                    BydHalDiscovery.Report r = AndroidHal.discover(hc);
+                    String err = AndroidHal.saveReport(hc, r);
+                    StringBuilder sb = new StringBuilder(r.summary);
+                    if (!r.permissionAudit.isEmpty()) {
+                        sb.append("\n--- izin denetimi ---");
+                        for (String l : r.permissionAudit) sb.append('\n').append(l);
+                    }
+                    if (err != null) sb.append("\nrapor yazma: ").append(err);
+                    res = sb.toString();
+                    okRes = r.readVerifiedCount > 0;
+                    if (!okRes) {
+                        whyH = "READ_VERIFIED yok (bulunan=" + r.foundCount + ", servis_ok="
+                                + r.serviceOkCount + ", izin_reddi=" + r.permissionDeniedCount + ")";
+                    }
+                } catch (Throwable ht) {
+                    res = "hata: " + ht.getClass().getSimpleName();
+                    okRes = false;
+                    whyH = Diag.clean(res);
+                }
+                if (res.length() > 3500) res = res.substring(0, 3500) + "\n...(kisaltildi)";
+                try {
+                    Ntfy.sendRaw(server(hc), topic(hc), "HAL", res);
+                } catch (Throwable ignored) {
+                }
+                finishAsync(hc, "hal", cid, okRes, whyH);
+                sendStatus();
+            }).start();
+            accepted(c, cmd, cid);
+            return;
+        } else if ("adbdiag".equals(cmd)) {
+            // Plan4 Asama 1: ADB shell tanisi (salt-okunur komutlar).
+            final Context dc = c;
+            new Thread(() -> {
+                String res;
+                boolean okRes;
+                try {
+                    res = AdbHelper.shellDiag(dc);
+                    okRes = res != null && res.startsWith("ADB TANI: shell=OK");
+                } catch (Throwable dt) {
+                    res = "hata: " + dt.getClass().getSimpleName();
+                    okRes = false;
+                }
+                if (res.length() > 3500) res = res.substring(0, 3500) + "\n...(kisaltildi)";
+                try {
+                    Ntfy.sendRaw(server(dc), topic(dc), "ADBTANI", res);
+                } catch (Throwable ignored) {
+                }
+                finishAsync(dc, "adbdiag", cid, okRes, okRes ? "" : Diag.clean(res));
+                sendStatus();
+            }).start();
+            accepted(c, cmd, cid);
+            return;
         } else if ("byd".equals(cmd)) {
             // BYD bulut API: locate / lock / unlock / climate_on / climate_off / find_car / vin
             final String action = cj.optString("action", "");

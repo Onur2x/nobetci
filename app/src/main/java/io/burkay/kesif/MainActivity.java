@@ -1398,6 +1398,7 @@ public class MainActivity extends Activity {
                 "ADB ayarlarini ac (TestTools)",
                 "Cihaz bilgisi (IMEI / ulke kodu)",
                 "ADB tani (bagliyken)",
+                "BYD HAL kesfi (salt okunur)",
         };
         new AlertDialog.Builder(this)
                 .setTitle("ADB yardimci")
@@ -1418,8 +1419,12 @@ public class MainActivity extends Activity {
                         case 3:
                             showText("Cihaz bilgisi", DeviceInfo.summary(this));
                             break;
-                        default:
+                        case 4:
                             runAdb("ADB tani...", "ADB tani", () -> AdbHelper.diag(this));
+                            break;
+                        default:
+                            runAdb("BYD HAL kesfi (salt okunur)...", "BYD HAL kesfi",
+                                    () -> AndroidHal.runAndSave(this));
                             break;
                     }
                 })

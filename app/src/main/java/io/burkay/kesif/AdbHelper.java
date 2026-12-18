@@ -531,8 +531,24 @@ public final class AdbHelper {
         sb.append("erisilebilirlik: ").append(
                 cl.shellLine("settings get secure enabled_accessibility_services", T)).append('\n');
         sb.append("ana surec: ").append(mainRunning(cl) ? "CALISIYOR" : "YOK").append('\n');
-        sb.append("surum: ").append(installedVersion(c));
+        sb.append("surum: ").append(installedVersion(c)).append('\n');
+        sb.append("--- ADB TANI (salt okunur) ---\n");
+        sb.append(AdbDiagnostics.collect(cmd -> cl.shellLine(cmd, T)).toText());
         return sb.toString();
+    }
+
+    /**
+     * Plan4 Asama 1: ADB shell uzerinden yalnizca salt-okunur tani komutlari
+     * calistirir (firmware, BYD servisleri/paketleri, uygulamanin BYDAUTO
+     * izinleri). ADB yoksa 'ADB YOK' veya 'ADB TANI: shell=YOK' doner.
+     */
+    public static String shellDiag(Context c) {
+        AdbClient cl = conn(c);
+        if (cl == null) {
+            return AdbDiagnostics.collect(null).toText() + "\nson baglanti durumu: " + lastAdbStatus;
+        }
+        AdbDiagnostics.Report r = AdbDiagnostics.collect(cmd -> cl.shellLine(cmd, T));
+        return r.toText() + "\nbaglanti: " + cl.host() + ":" + cl.port();
     }
 
     private static void copy(File src, File dst) throws Exception {

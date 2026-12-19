@@ -25,6 +25,13 @@ public class KeepAliveService extends Service {
     private static final int JOB_ID = 4721;
     /** Ekran kapandiktan sonra oto parkin baslamasi icin bekleme (kisa kapanmalar icin). */
     private static final long AUTO_PARK_DELAY_MS = 90_000L;
+    /**
+     * true: ekran kapaninca park nobeti beklemeden baslar (arac beyni ekrani
+     * kapatip kisa sure sonra uykuya alabiliyor; 90 sn beklemek parkin hic
+     * baslamamasina yol aciyordu). Ekran kisa surede acilirsa mevcut
+     * ACTION_SCREEN_ON mantigi otomatik baslatilan parki durdurur.
+     */
+    private static final boolean AUTO_PARK_ON_SCREEN_OFF_IMMEDIATE = true;
     private PowerManager.WakeLock lock;
     private WifiManager.WifiLock wifiLock;
     private static volatile boolean wifiLockHeld = false;
@@ -75,7 +82,9 @@ public class KeepAliveService extends Service {
         // Telefonla iletisimi burada baslat: Activity kapansa da surer
         ControlLoop.start(this);
         registerScreenWatcher();
-        Trace.log(this, "keep", "servis basladi wake=" + (lock != null && lock.isHeld())
+        Trace.log(this, "keep", "servis basladi pid=" + android.os.Process.myPid()
+                + " uptime=" + (android.os.SystemClock.elapsedRealtime() / 1000) + "sn"
+                + " wake=" + (lock != null && lock.isHeld())
                 + " wifiLock=" + wifiLockHeld);
     }
 
@@ -108,16 +117,22 @@ public class KeepAliveService extends Service {
                         if (p.getBoolean("auto_park", false)
                                 && !p.getBoolean(SentinelService.PREF_AUTO, false)) {
                             if (pendingAutoPark != null) h.removeCallbacks(pendingAutoPark);
-                            pendingAutoPark = () -> {
-                                SharedPreferences pp = getSharedPreferences("ayar", Context.MODE_PRIVATE);
-                                if (pp.getBoolean("auto_park", false)
-                                        && !pp.getBoolean(SentinelService.PREF_AUTO, false)) {
-                                    Trace.log(KeepAliveService.this, "keep", "oto park baslatiliyor (90sn)");
-                                    SentinelService.autoStartedByScreen = true;
-                                    SentinelService.start(KeepAliveService.this);
-                                }
-                            };
-                            h.postDelayed(pendingAutoPark, AUTO_PARK_DELAY_MS);
+                            if (AUTO_PARK_ON_SCREEN_OFF_IMMEDIATE) {
+                                Trace.log(KeepAliveService.this, "keep", "oto park hemen baslatiliyor");
+                                SentinelService.autoStartedByScreen = true;
+                                SentinelService.start(KeepAliveService.this);
+                            } else {
+                                pendingAutoPark = () -> {
+                                    SharedPreferences pp = getSharedPreferences("ayar", Context.MODE_PRIVATE);
+                                    if (pp.getBoolean("auto_park", false)
+                                            && !pp.getBoolean(SentinelService.PREF_AUTO, false)) {
+                                        Trace.log(KeepAliveService.this, "keep", "oto park baslatiliyor (90sn)");
+                                        SentinelService.autoStartedByScreen = true;
+                                        SentinelService.start(KeepAliveService.this);
+                                    }
+                                };
+                                h.postDelayed(pendingAutoPark, AUTO_PARK_DELAY_MS);
+                            }
                         }
                     } else if (Intent.ACTION_SCREEN_ON.equals(i.getAction())) {
                         if (pendingAutoPark != null) {

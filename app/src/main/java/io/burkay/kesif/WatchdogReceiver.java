@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
+import android.os.PowerManager;
 import android.os.SystemClock;
 
 /**
@@ -18,6 +19,8 @@ public class WatchdogReceiver extends BroadcastReceiver {
 
     private static final long INTERVAL_MS = 2 * 60 * 1000L;
     private static final int REQ = 31;
+    /** Alarm aninda CPU'nun servisleri geri getirme ve DURUM gonderme isini bitirmesi icin. */
+    private static final long WAKE_MS = 45_000L;
 
     public static void schedule(Context c) {
         try {
@@ -29,6 +32,16 @@ public class WatchdogReceiver extends BroadcastReceiver {
             PendingIntent pi = PendingIntent.getBroadcast(c, REQ, i, flags);
             long at = SystemClock.elapsedRealtime() + INTERVAL_MS;
             // WAKEUP + allowWhileIdle: cihaz derin uykudayken de calisir.
+            // targetSdk 28 (< 31) oldugu icin setExactAndAllowWhileIdle ek izin
+            // istemez; kesin saat, Doze'daki 9-15 dk seyreltmesini onler.
+            if (Build.VERSION.SDK_INT >= 23) {
+                try {
+                    am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
+                    return;
+                } catch (Throwable ignored) {
+                    // Guvenlik/izin istisnasi olursa esnek kuruluma don.
+                }
+            }
             am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
         } catch (Throwable ignored) {
         }
@@ -36,6 +49,20 @@ public class WatchdogReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
+        // Receiver bittikten sonra da CPU'nun uyanik kalmasi icin kisa sureli
+        // wake lock; WatchdogReceiver bittiginde sistem cihazi tekrar uyutabilir.
+        try {
+            PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                PowerManager.WakeLock wl = pm.newWakeLock(
+                        PowerManager.PARTIAL_WAKE_LOCK, "burkay:watchdog");
+                wl.setReferenceCounted(false);
+                wl.acquire(WAKE_MS);
+            }
+        } catch (Throwable ignored) {
+        }
+        Trace.log(context, "watchdog", "alarm pid=" + android.os.Process.myPid()
+                + " uptime=" + (SystemClock.elapsedRealtime() / 1000) + "sn");
         schedule(context);
         ServiceWatchdog.restart(context);
     }

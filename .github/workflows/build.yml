@@ -42,6 +42,16 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Verify signing DSL configuration (dummy values)
+        # Gercek secret gerektirmez; sadece app/build.gradle icindeki
+        # signingConfigs blogunun hatasiz degerlendirildigini dogrular.
+        env:
+          NOBETCI_KEYSTORE: ${{ runner.temp }}/dummy-release.jks
+          NOBETCI_STORE_PASSWORD: dummy-store-pass
+          NOBETCI_KEY_PASSWORD: dummy-key-pass
+          NOBETCI_KEY_ALIAS: nobetci
+        run: gradle :app:help --no-daemon --console=plain
+
       - name: Java unit tests
         run: gradle :app:testDebugUnitTest --no-daemon --stacktrace --console=plain
 

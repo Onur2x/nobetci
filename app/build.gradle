@@ -23,11 +23,14 @@ def signingValue = { String envName, String propName ->
     if (p != null && !p.toString().trim().isEmpty()) return p.toString().trim()
     return null
 }
-def ksPath = signingValue('NOBETCI_KEYSTORE', 'nobetciKeystore')
-def ksPass = signingValue('NOBETCI_STORE_PASSWORD', 'nobetciStorePassword')
-def keyPass = signingValue('NOBETCI_KEY_PASSWORD', 'nobetciKeyPassword')
-def keyAlias = signingValue('NOBETCI_KEY_ALIAS', 'nobetciKeyAlias') ?: 'nobetci'
-def signingReady = (ksPath != null && ksPass != null && keyPass != null)
+// Yerel degisken adlari signingConfigs DSL metotlariyla (storeFile,
+// storePassword, keyAlias, keyPassword) CAKISMAZ; aksi halde Groovy DSL
+// cagrisini yerel String degiskeni olarak cozup String.call hatasi verir.
+def signKsPath = signingValue('NOBETCI_KEYSTORE', 'nobetciKeystore')
+def signStorePass = signingValue('NOBETCI_STORE_PASSWORD', 'nobetciStorePassword')
+def signKeyPass = signingValue('NOBETCI_KEY_PASSWORD', 'nobetciKeyPassword')
+def signKeyAlias = signingValue('NOBETCI_KEY_ALIAS', 'nobetciKeyAlias') ?: 'nobetci'
+def signingReady = (signKsPath != null && signStorePass != null && signKeyPass != null)
 
 // APK/AAB paketleyen gorevler imza yapilandirmasi yoksa NET HATA ile durur;
 // sessizce debug anahtarina veya imzasiz APK'ya dusulmez. Yalniz gercek
@@ -70,10 +73,10 @@ android {
     signingConfigs {
         nobetci {
             if (signingReady) {
-                storeFile file(ksPath)
-                storePassword ksPass
-                keyAlias keyAlias
-                keyPassword keyPass
+                storeFile = file(signKsPath)
+                storePassword = signStorePass
+                keyAlias = signKeyAlias
+                keyPassword = signKeyPass
             }
         }
     }

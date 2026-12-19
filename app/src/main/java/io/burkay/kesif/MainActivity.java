@@ -9,6 +9,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -1424,7 +1425,8 @@ public class MainActivity extends Activity {
                             break;
                         default:
                             runAdb("BYD HAL kesfi (salt okunur)...", "BYD HAL kesfi",
-                                    () -> AndroidHal.runAndSave(this));
+                                    () -> AndroidHal.runAndSave(this),
+                                    new java.io.File(AndroidHal.reportDir(this), "hal_discovery.json"));
                             break;
                     }
                 })
@@ -1434,6 +1436,12 @@ public class MainActivity extends Activity {
 
     /** Uzun suren islemi arka planda calistirir; hemen durum yazar, sonucu pencerede gosterir. */
     private void runAdb(String progress, String title, java.util.concurrent.Callable<String> job) {
+        runAdb(progress, title, job, null);
+    }
+
+    /** Ustteki gibi; paylasilabilir bir rapor dosyasi varsa pencerede "JSON paylas" dugmesi ekler. */
+    private void runAdb(String progress, String title, java.util.concurrent.Callable<String> job,
+                        final java.io.File shareFile) {
         setStatus(progress);
         Toast.makeText(this, progress, Toast.LENGTH_SHORT).show();
         new Thread(() -> {
@@ -1448,13 +1456,18 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 setStatus(title + ": " + out.replace('\n', ' '));
                 updateKorumaBtn();
-                showText(title, out);
+                showText(title, out, shareFile);
             });
         }, "adb-ui").start();
     }
 
     /** Kaydirilabilir, secilebilir metin penceresi. */
     private void showText(String title, String text) {
+        showText(title, text, null);
+    }
+
+    /** Metin penceresi; shareFile doluysa "JSON paylas" dugmesiyle sistem paylasim ekranini acar. */
+    private void showText(String title, String text, final java.io.File shareFile) {
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextSize(11f);
@@ -1462,11 +1475,29 @@ public class MainActivity extends Activity {
         tv.setPadding(16, 16, 16, 16);
         ScrollView sv = new ScrollView(this);
         sv.addView(tv);
-        new AlertDialog.Builder(this)
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle(title)
                 .setView(sv)
-                .setPositiveButton("Kapat", null)
-                .show();
+                .setPositiveButton("Kapat", null);
+        if (shareFile != null && shareFile.isFile()) {
+            b.setNeutralButton("JSON paylas", (d, w) -> shareDiagFile(shareFile));
+        }
+        b.show();
+    }
+
+    /** Tani raporunu (JSON) icerik URI'siyle sistem paylasim ekranina verir (ADB gerekmez). */
+    private void shareDiagFile(java.io.File f) {
+        try {
+            Uri u = DiagProvider.uriFor(f);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("application/json");
+            send.putExtra(Intent.EXTRA_STREAM, u);
+            send.putExtra(Intent.EXTRA_SUBJECT, f.getName());
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(send, "HAL raporunu paylas"));
+        } catch (Throwable t) {
+            Toast.makeText(this, "Paylasilamadi: " + t.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
+        }
     }
 
     private void startAll() {

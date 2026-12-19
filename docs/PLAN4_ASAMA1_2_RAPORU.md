@@ -60,7 +60,8 @@ Klima, koltuk, kapı veya başka yazma komutu **geliştirilmedi**.
 - `BydPermissionContext.java`: sahte izin kaldırıldı; yalnızca passthrough `ContextWrapper` (`@Deprecated`). Dosya kullanıcı kuralı gereği silinmedi.
 - `Vehicle.java`: gerçek Context, keşfedilen `getInstance`, null/hata sonrası süreli yeniden deneme, `HalSignal` doğrulaması; `probe()` durumları `var/izin_yok/servis_yok/imza_yok/binder/hata/yok`.
 - `ControlLoop.java`: imza doğrulamalı asenkron `hal` (salt-okunur keşif, `HAL` yanıtı, `finishAsync` okuma kanıtına göre) ve `adbdiag` (`ADBTANI` yanıtı) komutları eklendi. Yazma komutu eklenmedi.
-- `MainActivity.java`: ADB yardımcı menüsüne "BYD HAL kesfi (salt okunur)" eklendi (mevcut "ADB tani" da artık ADB tanı bölümünü içerir).
+- `MainActivity.java`: ADB yardımcı menüsüne "BYD HAL kesfi (salt okunur)" eklendi (mevcut "ADB tani" da artık ADB tanı bölümünü içerir). HAL sonuç penceresinde **"JSON paylas"** düğmesi vardır; `hal_discovery.json`'ı sistem paylaşım ekranına (WhatsApp/e-posta vb.) verir, ADB gerekmez.
+- `DiagProvider.java`: `io.burkay.kesif.diag` yetkili, `exported=false` içerik sağlayıcı; yalnızca `files/diag/hal_discovery.json` dosyasını salt-okuma açar, `DISPLAY_NAME`/`SIZE` sorgusunu yanıtlar.
 - `Status.java`: `json`'a `halAgo/halFound/halRead/halDenied/halRes`, `diag`'a HAL keşif özeti eklendi.
 - PWA (`docs/index.html`): `HAL` ve `ADBTANI` mesajları tanı kutusunda gösterilir; kilit ekranı bildirimlerinde hassas sayılıp maskelenir. `docs/sw.js` CACHE `nobetci-v19`.
 
@@ -68,7 +69,7 @@ Klima, koltuk, kapı veya başka yazma komutu **geliştirilmedi**.
 
 | Kontrol | Komut | Sonuç |
 |---|---|---|
-| Güvenlik guard | `node tools/ci_guard.cjs` | Geçti (76 takipli dosya) |
+| Güvenlik guard | `node tools/ci_guard.cjs` | Geçti |
 | PWA kuyruk testleri | `node --test tests/node/` | 9/9 geçti |
 | JVM birim testleri | Gradle 8.9 + JDK 17 + Android SDK 34, `:app:testDebugUnitTest` | **51 test, 0 hata, 0 atlanan** (9 sınıf) |
 | PWA JS/ID kontrolü | `check_js.cjs docs/index.html` | JS syntax OK, 98 ID, eksik yok |
@@ -90,14 +91,16 @@ Kapsanan senaryolar: BYD sınıfı bulunamadı, getInstance yok, getInstance izi
 | Yerel veri okuma (diğer sinyaller) | **NOT_TESTED / eksik** | Aşama 3 |
 | Klima/koltuk/kapı yazma | kapsam dışı | Aşama 4-5 |
 | Cihazda `hal_discovery.json` üretimi | **NOT_TESTED** | Android `DexFile`/`ZipFile` yolu gerçek cihazda test edilmedi |
+| HAL sonucunu "JSON paylas" ile gönderme | **NOT_TESTED** | Kod + derleme doğrulandı; cihazda paylaşım ekranı denenmedi |
 
 ## 6. Cihazda nasıl çalıştırılır
 
 1. Yeni APK'yı araca kurun (`docs/SIGNING_MIGRATION.md` adımları; imza değiştiği için eski kurulumun üzerine OTA olmaz).
 2. Araç ekranı: **ADB yardimci > BYD HAL kesfi (salt okunur)** → sonuç penceresi ve `files/diag/hal_discovery.json`.
+   Sonuç penceresindeki **"JSON paylas"** düğmesi raporu sistem paylaşım ekranıyla (WhatsApp/e-posta vb.) gönderir; ADB veya bilgisayar gerekmez. Dosya `hal_discovery.json` adıyla gider.
    Sorun halinde **ADB yardimci > ADB tani (bagliyken)** → firmware/BYD servisleri/paketleri/izin dökümü.
 3. Telefondan (imzalı komut, Ayarlar > Komut Güvenliği anahtarı girili): `{"cmd":"hal"}` ve `{"cmd":"adbdiag"}`. Sonuçlar `HAL` / `ADBTANI` başlığıyla feed'e düşer; ACK `READ_VERIFIED` veya `shell=OK` durumuna göre `COMPLETED`/`FAILED` olur.
-4. `hal_discovery.json` ve `TANI` çıktısındaki `HAL` özetini paylaşırsanız Aşama 3 gerçek sınıf/metot adlarıyla planlanır.
+4. Paylaşılan `hal_discovery.json` dosyasını (veya `TANI` çıktısındaki `HAL` özetini) iletirseniz Aşama 3 gerçek sınıf/metot adlarıyla planlanır.
 
 ## 7. Sonraki adım (Aşama 3 için hazırlık)
 

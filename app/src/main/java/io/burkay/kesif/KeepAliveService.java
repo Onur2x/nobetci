@@ -211,6 +211,7 @@ public class KeepAliveService extends Service {
     @Override
     public void onTaskRemoved(Intent rootIntent) {
         // Kullanici uygulamayi recents'ten kaldirsa bile servisi geri getir.
+        Trace.log(this, "keep", "gorevden kaldirildi pid=" + android.os.Process.myPid());
         try {
             Intent i = new Intent(this, KeepAliveService.class);
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
@@ -239,7 +240,8 @@ public class KeepAliveService extends Service {
             if (lock != null && lock.isHeld()) lock.release();
         } catch (Throwable ignored) {
         }
-        Trace.log(this, "keep", "servis yok edildi");
+        Trace.log(this, "keep", "servis yok edildi pid=" + android.os.Process.myPid()
+                + " uptime=" + (android.os.SystemClock.elapsedRealtime() / 1000) + "sn");
         super.onDestroy();
     }
 }

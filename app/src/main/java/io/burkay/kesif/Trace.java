@@ -27,7 +27,13 @@ final class Trace {
             synchronized (LOCK) {
                 File dir = Store.sub(c, "park");
                 File f = new File(dir, "log.txt");
-                if (f.length() > 256 * 1024) f.delete();
+                if (f.length() > 256 * 1024) {
+                    // Eski logu silmek yerine log_eski.txt'ye tasi; arac kapanma
+                    // anindaki kayit yeni dosya dolmadan once kaybolmasin.
+                    File old = new File(dir, "log_eski.txt");
+                    if (old.exists()) old.delete();
+                    if (!f.renameTo(old)) f.delete();
+                }
                 FileOutputStream fos = new FileOutputStream(f, true);
                 String line = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(new Date())
                         + "  [" + tag + "] " + msg + "\n";

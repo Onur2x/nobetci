@@ -892,6 +892,10 @@ public class MainActivity extends Activity {
 
         diskBtn = Ui.button(this, "Disk testi", 12f);
         colPark.addView(diskBtn, block(0, 0, 0, 6));
+        Button logShareBtn = Ui.button(this, "Log paylas (arac uzerinden)", 12f);
+        logShareBtn.setPadding(Ui.dp(this, 10), Ui.dp(this, 11), Ui.dp(this, 10), Ui.dp(this, 11));
+        colPark.addView(logShareBtn, block(0, 0, 0, 6));
+        logShareBtn.setOnClickListener(v -> shareLog());
         View fillerP = new View(this);
         colPark.addView(fillerP, new LinearLayout.LayoutParams(1, 0, 1f));
 
@@ -1501,17 +1505,134 @@ public class MainActivity extends Activity {
 
     /** Tani raporunu (JSON) icerik URI'siyle sistem paylasim ekranina verir (ADB gerekmez). */
     private void shareDiagFile(java.io.File f) {
+        shareFile(f, "application/json", "HAL raporunu paylas");
+    }
+
+    /** Dosyayi icerik URI'siyle sistem paylasim ekranina verir (ADB/Web gerekmez). */
+    private void shareFile(java.io.File f, String mime, String chooserTitle) {
         try {
             Uri u = DiagProvider.uriFor(f);
             Intent send = new Intent(Intent.ACTION_SEND);
-            send.setType("application/json");
+            send.setType(mime);
             send.putExtra(Intent.EXTRA_STREAM, u);
             send.putExtra(Intent.EXTRA_SUBJECT, f.getName());
+            try {
+                send.setClipData(android.content.ClipData.newUri(getContentResolver(), f.getName(), u));
+            } catch (Throwable ignored) {
+            }
             send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(Intent.createChooser(send, "HAL raporunu paylas"));
+            startActivity(Intent.createChooser(send, chooserTitle));
         } catch (Throwable t) {
             Toast.makeText(this, "Paylasilamadi: " + t.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
         }
+    }
+
+    /**
+     * Park logunu (durum ozeti + tam log + varsa onceki log) arac uzerinden
+     * paylasilabilir/kopyalanabilir hale getirir; Web, ntfy veya ADB gerekmez.
+     */
+    private void shareLog() {
+        setStatus("Log hazirlaniyor...");
+        new Thread(() -> {
+            String report;
+            String err = null;
+            final java.io.File snap = new java.io.File(AndroidHal.reportDir(this), "park_log.txt");
+            try {
+                java.io.File log = new java.io.File(Store.sub(this, "park"), "log.txt");
+                java.io.File old = new java.io.File(log.getParentFile(), "log_eski.txt");
+                StringBuilder sb = new StringBuilder();
+                sb.append("NOBETCI TANI LOGU\n");
+                sb.append("tarih: ").append(new java.text.SimpleDateFormat(
+                        "yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(new java.util.Date())).append('\n');
+                sb.append("surum: ").append(Diag.appVersion(this)).append('\n');
+                sb.append("pid: ").append(android.os.Process.myPid())
+                        .append(" uptime=").append(android.os.SystemClock.elapsedRealtime() / 1000).append("sn\n");
+                android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+                sb.append("ekran: ").append(pm != null && pm.isInteractive() ? "ACIK" : "kapali").append('\n');
+                sb.append("log dosyasi: ").append(log.getAbsolutePath())
+                        .append(" (").append(Store.human(log.length())).append(")\n\n");
+                sb.append("--- durum / tani ---\n").append(Status.diag(this)).append("\n\n");
+                if (old.isFile() && old.length() > 0) {
+                    sb.append("--- onceki log (log_eski.txt, ").append(Store.human(old.length())).append(") ---\n")
+                            .append(readLogText(old)).append("\n\n");
+                }
+                sb.append("--- park log (log.txt) ---\n");
+                if (log.isFile()) sb.append(readLogText(log));
+                else sb.append("(park log yok - Park Nobeti henuz calismadi)\n");
+                report = sb.toString();
+                java.io.File dir = AndroidHal.reportDir(this);
+                if (!dir.exists()) dir.mkdirs();
+                java.io.FileOutputStream fos = new java.io.FileOutputStream(snap, false);
+                fos.write(report.getBytes("UTF-8"));
+                fos.close();
+            } catch (Throwable t) {
+                err = t.getClass().getSimpleName() + (t.getMessage() == null ? "" : " " + t.getMessage());
+                report = "Log hazirlanamadi: " + err;
+            }
+            final String full = report;
+            final String e = err;
+            runOnUiThread(() -> {
+                setStatus(e == null ? "Log hazir (" + Store.human(full.getBytes().length) + ")"
+                        : "Log hatasi: " + e);
+                showLogDialog(full, snap, e == null && snap.isFile());
+            });
+        }, "log-share").start();
+    }
+
+    private static String readLogText(java.io.File f) throws java.io.IOException {
+        java.io.FileInputStream in = new java.io.FileInputStream(f);
+        try {
+            byte[] b = new byte[(int) Math.min(f.length(), 1024 * 1024L)];
+            int off = 0;
+            while (off < b.length) {
+                int n = in.read(b, off, b.length - off);
+                if (n < 0) break;
+                off += n;
+            }
+            return new String(b, 0, off, "UTF-8");
+        } finally {
+            try {
+                in.close();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void showLogDialog(final String full, final java.io.File snap, final boolean canShare) {
+        int n = full.length();
+        final String preview = n > 12000
+                ? "(...ilk " + (n - 12000) + " karakter dosyada; asagida son 12000 karakter...)\n" + full.substring(n - 12000)
+                : full;
+        TextView tv = new TextView(this);
+        tv.setText(preview);
+        tv.setTextSize(10f);
+        tv.setTextIsSelectable(true);
+        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tv.setPadding(16, 16, 16, 16);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(tv);
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle("Park logu (" + Store.human(full.getBytes().length) + ")")
+                .setView(sv)
+                .setPositiveButton("Kapat", null)
+                .setNegativeButton("Kopyala", (d, w) -> {
+                    try {
+                        android.content.ClipboardManager cm =
+                                (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("Nobetci park logu", full));
+                        }
+                        Toast.makeText(this, "Log panoya kopyalandi (" + full.length() + " karakter)",
+                                Toast.LENGTH_SHORT).show();
+                    } catch (Throwable t) {
+                        Toast.makeText(this, "Kopyalanamadi: " + t.getClass().getSimpleName(),
+                                Toast.LENGTH_SHORT).show();
+                    }
+                });
+        if (canShare) {
+            b.setNeutralButton("Paylas", (d, w) -> shareFile(snap, "text/plain", "Park logunu paylas"));
+        }
+        b.show();
     }
 
     private void startAll() {

@@ -10,16 +10,19 @@ import java.io.File;
 import java.io.FileNotFoundException;
 
 /**
- * Tani raporlarini (ornek: hal_discovery.json) sistem paylasim ekranina vermek
- * icin basit icerik saglayici (androidx gerekmez).
+ * Tani raporlarini (hal_discovery.json, park_log.txt) sistem paylasim ekranina
+ * vermek icin basit icerik saglayici (androidx gerekmez).
  *
- * Yalnizca uygulamanin filesDir/diag altindaki hal_discovery.json dosyasini
- * acar; yol ayirici iceren veya izin verilmeyen adlar reddedilir. Mod ne
- * olursa olsun yalnizca okuma izni verilir.
+ * Yalnizca uygulamanin filesDir/diag altindaki izin verilen dosyalari acar;
+ * yol ayirici iceren veya izin verilmeyen adlar reddedilir. Mod ne olursa olsun
+ * yalnizca okuma izni verilir.
  */
 public class DiagProvider extends ContentProvider {
 
     public static final String AUTHORITY = "io.burkay.kesif.diag";
+
+    /** Paylasima acik dosya adlari (yalnizca filesDir/diag altinda). */
+    private static final String[] ALLOWED = { "hal_discovery.json", "park_log.txt" };
 
     public static Uri uriFor(File f) {
         return new Uri.Builder()
@@ -35,14 +38,19 @@ public class DiagProvider extends ContentProvider {
     }
 
     private File resolve(Uri uri) {
-        if (uri == null) return null;
+        if (uri == null || getContext() == null) return null;
         String name = uri.getLastPathSegment();
         if (name == null || name.isEmpty()) return null;
         // Yol ayirici / ust dizin kacisi yok; yalnizca dosya adi.
         if (name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 || name.contains("..")) return null;
-        if (!name.endsWith(".json")) return null;
-        if (!"hal_discovery.json".equals(name)) return null;
-        if (getContext() == null) return null;
+        boolean allowed = false;
+        for (String a : ALLOWED) {
+            if (a.equals(name)) {
+                allowed = true;
+                break;
+            }
+        }
+        if (!allowed) return null;
         File dir = AndroidHal.reportDir(getContext());
         File f = new File(dir, name);
         try {
@@ -85,7 +93,9 @@ public class DiagProvider extends ContentProvider {
 
     @Override
     public String getType(Uri uri) {
-        return "application/json";
+        String name = uri != null ? uri.getLastPathSegment() : null;
+        if (name != null && name.endsWith(".json")) return "application/json";
+        return "text/plain";
     }
 
     @Override

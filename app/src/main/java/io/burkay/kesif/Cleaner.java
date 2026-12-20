@@ -28,6 +28,7 @@ public final class Cleaner {
 
         if (what.equals("log") || what.equals("all")) {
             deleted += wipe(park, "log.txt", cut);
+            deleted += wipe(park, "log_eski.txt", cut);
         }
         if (what.equals("img") || what.equals("all")) {
             deleted += wipeExt(park, ".jpg", cut);

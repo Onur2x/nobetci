@@ -120,6 +120,7 @@ public class KeepAliveService extends Service {
                             if (AUTO_PARK_ON_SCREEN_OFF_IMMEDIATE) {
                                 Trace.log(KeepAliveService.this, "keep", "oto park hemen baslatiliyor");
                                 SentinelService.autoStartedByScreen = true;
+                                p.edit().putBoolean(SentinelService.PREF_AUTO_SCREEN, true).apply();
                                 SentinelService.start(KeepAliveService.this);
                             } else {
                                 pendingAutoPark = () -> {
@@ -128,6 +129,7 @@ public class KeepAliveService extends Service {
                                             && !pp.getBoolean(SentinelService.PREF_AUTO, false)) {
                                         Trace.log(KeepAliveService.this, "keep", "oto park baslatiliyor (90sn)");
                                         SentinelService.autoStartedByScreen = true;
+                                        pp.edit().putBoolean(SentinelService.PREF_AUTO_SCREEN, true).apply();
                                         SentinelService.start(KeepAliveService.this);
                                     }
                                 };
@@ -140,10 +142,12 @@ public class KeepAliveService extends Service {
                             pendingAutoPark = null;
                         }
                         boolean autoStopped = false;
-                        if (SentinelService.autoStartedByScreen
+                        if ((SentinelService.autoStartedByScreen
+                                || p.getBoolean(SentinelService.PREF_AUTO_SCREEN, false))
                                 && p.getBoolean(SentinelService.PREF_AUTO, false)) {
                             SentinelService.autoStartedByScreen = false;
-                            p.edit().putBoolean(SentinelService.PREF_AUTO, false).apply();
+                            p.edit().putBoolean(SentinelService.PREF_AUTO, false)
+                                    .putBoolean(SentinelService.PREF_AUTO_SCREEN, false).apply();
                             SentinelService.stop(KeepAliveService.this);
                             autoStopped = true;
                         }

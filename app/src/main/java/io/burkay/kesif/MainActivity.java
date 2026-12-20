@@ -363,7 +363,9 @@ public class MainActivity extends Activity {
         } else {
             stopAll(); // onizlemeyi birak, kamerayi park nobetine devret
             SentinelService.dashcam = false;
-            prefs.edit().putBoolean("dash_on", false).apply();
+            prefs.edit().putBoolean("dash_on", false)
+                    .putBoolean(SentinelService.PREF_AUTO_SCREEN, false).apply();
+            SentinelService.autoStartedByScreen = false;
             SentinelService.start(this);
             prefs.edit().putBoolean(SentinelService.PREF_AUTO, true).apply();
             setStatus("Park nobeti acik (ekransiz kayit). Araci birakabilirsin.");
@@ -389,7 +391,9 @@ public class MainActivity extends Activity {
         } else {
             stopAll();
             SentinelService.dashcam = true;
-            prefs.edit().putBoolean("dash_on", true).apply();
+            prefs.edit().putBoolean("dash_on", true)
+                    .putBoolean(SentinelService.PREF_AUTO_SCREEN, false).apply();
+            SentinelService.autoStartedByScreen = false;
             SentinelService.start(this);
             prefs.edit().putBoolean(SentinelService.PREF_AUTO, true).apply();
             setStatus("Surus kaydi acik: 4 kamera surekli kayitta, bildirim yok.");

@@ -29,6 +29,12 @@ public class SentinelService extends Service {
 
     public static final String CHAN = "park";
     public static final String PREF_AUTO = "park_auto";
+    /**
+     * Park nobeti ekran kapaninca otomatik baslatildiysa true (kalici). Boylece
+     * surec/cihaz yeniden baslasa bile ekran ACILDI olayinda otomatik park
+     * dogru sekilde durdurulur; kullanicinin elle actigi park etkilenmez.
+     */
+    public static final String PREF_AUTO_SCREEN = "park_auto_screen";
     private static final long SEG_MS = 60_000L; // her dosya 60 sn
     private static final int W = 640;
     private static final int H = 360;
@@ -76,6 +82,12 @@ public class SentinelService extends Service {
     }
 
     public static void stop(Context c) {
+        try {
+            SharedPreferences p = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
+            p.edit().putBoolean(PREF_AUTO_SCREEN, false).apply();
+            autoStartedByScreen = false;
+        } catch (Throwable ignored) {
+        }
         try {
             c.stopService(new Intent(c, SentinelService.class));
         } catch (Throwable ignored) {

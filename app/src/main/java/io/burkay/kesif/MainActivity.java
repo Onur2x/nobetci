@@ -1411,6 +1411,7 @@ public class MainActivity extends Activity {
         list.add("BYD HAL kesfi (salt okunur)");
         final java.io.File halFile = new java.io.File(AndroidHal.reportDir(this), "hal_discovery.json");
         if (halFile.isFile()) list.add("HAL raporunu log olarak telefona gonder");
+        if (halFile.isFile()) list.add("HAL raporunu Download'a kaydet (dosya)");
         if (helperOn) list.add("ADB yardimciyi kapat");
         final String[] items = list.toArray(new String[0]);
         new AlertDialog.Builder(this)
@@ -1433,12 +1434,14 @@ public class MainActivity extends Activity {
                     } else if (choice.startsWith("BYD HAL")) {
                         runAdb("BYD HAL kesfi (salt okunur)...", "BYD HAL kesfi",
                                 () -> AndroidHal.runAndSave(this), halFile);
+                    } else if (choice.startsWith("HAL raporunu Download")) {
+                        saveLogToDownloads(halFile, null, "hal_discovery", "application/json", ".json");
                     } else if (choice.startsWith("HAL raporunu")) {
                         try {
                             String body = readLogText(halFile);
                             showLogDialog("HAL raporu (log)", body, body, halFile,
                                     "application/json; charset=utf-8",
-                                    "Kopyala ile panoya al veya Telefona gonder ile ntfy ekine gonder.");
+                                    "Kopyala ile panoya al; Gonder/Kaydet ile telefona gonder veya Download'a dosya olarak kaydet.");
                         } catch (Throwable t) {
                             showText("HAL raporu", "Rapor okunamadi: " + t.getClass().getSimpleName());
                         }
@@ -1491,8 +1494,9 @@ public class MainActivity extends Activity {
                             ? body.substring(0, 200000) + "\n...(kisaltildi; tamami dosyada)"
                             : body;
                     showLogDialog(title, preview, body, shareFile, "application/json; charset=utf-8",
-                            body.length() > 200000 ? "Metin kisaltildi; dosyanin tamami telefon/ntfy ekiyle gider."
-                                    : "Kopyala ile panoya al veya Telefona gonder ile ntfy ekine gonder.");
+                            body.length() > 200000
+                                    ? "Metin kisaltildi; dosyanin tamami Gonder/Kaydet (telefon eki veya Download dosyasi) ile alinir."
+                                    : "Kopyala ile panoya al; Gonder/Kaydet ile telefona gonder veya Download'a dosya olarak kaydet.");
                 } else {
                     showText(title, out);
                 }
@@ -1615,7 +1619,7 @@ public class MainActivity extends Activity {
                 showLogDialog("Park logu", preview, full, e == null && snap.isFile() ? snap : null,
                         "text/plain; charset=utf-8",
                         e == null && snap.isFile()
-                                ? "Kopyala ile panoya al veya Telefona gonder ile ntfy ekine gonder."
+                                ? "Kopyala ile panoya al; Gonder/Kaydet ile telefona gonder veya Download'a dosya olarak kaydet."
                                 : "Log hazirlanamadi: " + e);
             });
         }, "log-share").start();
@@ -1661,11 +1665,108 @@ public class MainActivity extends Activity {
                 .setNegativeButton("Kopyala",
                         (d, w) -> copyToClipboard(fullText, "Panoya kopyalandi (" + fullText.length() + " karakter)"));
         if (sendFile != null && sendFile.isFile()) {
-            b.setNeutralButton("Telefona gonder", (d, w) -> sendLogToPhone(sendFile,
-                    title.startsWith("Park") ? "TANI LOG" : "HAL RAPORU", hint, mime));
+            final boolean isPark = title.startsWith("Park");
+            final String baseName = isPark ? "nobetci_log" : "hal_discovery";
+            b.setNeutralButton("Gonder/Kaydet", (d, w) -> new AlertDialog.Builder(this)
+                    .setTitle("Ne yapilsin?")
+                    .setItems(new String[]{"Telefona gonder (ntfy eki)", "Dosyaya kaydet (Download)"}, (dd, which) -> {
+                        if (which == 0) {
+                            sendLogToPhone(sendFile, isPark ? "TANI LOG" : "HAL RAPORU", hint, mime);
+                        } else {
+                            saveLogToDownloads(sendFile, fullText, baseName, mime, isPark ? ".txt" : ".json");
+                        }
+                    })
+                    .setNegativeButton("Iptal", null)
+                    .show());
         }
         b.setMessage(hint);
         b.show();
+    }
+
+    /**
+     * Log/raporu kullanicinin gorebilecegi Download klasorune kaydeder.
+     * Android 10+ icin MediaStore (izin gerekmez); Android 8-9 icin dogrudan
+     * ortak Download klasoru (WRITE_EXTERNAL_STORAGE izni gerekir).
+     * Basarili olursa kaydedilen tam yolu dondurur, hata halinde "HATA: ...".
+     */
+    private String saveLogToDownloads(java.io.File src, String text, String baseName,
+                                      String mime, String ext) {
+        String stamp = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+                .format(new java.util.Date());
+        String fileName = baseName + "_" + stamp + ext;
+        byte[] data;
+        try {
+            data = src != null && src.isFile() ? java.nio.file.Files.readAllBytes(src.toPath())
+                    : text.getBytes("UTF-8");
+        } catch (Throwable t) {
+            data = text == null ? new byte[0] : text.getBytes();
+        }
+        String result;
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            result = saveViaMediaStore(fileName, mime, data);
+        } else {
+            result = saveToPublicDownloads(fileName, data);
+        }
+        Trace.log(this, "paylas", "dosya kaydet " + fileName + " -> " + result);
+        setStatus("Dosya kaydet: " + result);
+        Toast.makeText(this, "Dosya kaydet: " + result, Toast.LENGTH_LONG).show();
+        return result;
+    }
+
+    private String saveViaMediaStore(String fileName, String mime, byte[] data) {
+        try {
+            android.content.ContentValues cv = new android.content.ContentValues();
+            cv.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, fileName);
+            cv.put(android.provider.MediaStore.Downloads.MIME_TYPE, mime == null ? "application/octet-stream" : mime.split(";")[0]);
+            cv.put(android.provider.MediaStore.Downloads.IS_PENDING, 1);
+            android.content.ContentResolver cr = getContentResolver();
+            Uri item = cr.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+            if (item == null) return "HATA: Download kaydi acilamadi";
+            try (java.io.OutputStream os = cr.openOutputStream(item)) {
+                if (os == null) throw new java.io.IOException("cikis akisi yok");
+                os.write(data);
+                os.flush();
+            }
+            cv.clear();
+            cv.put(android.provider.MediaStore.Downloads.IS_PENDING, 0);
+            cr.update(item, cv, null, null);
+            return "Download/" + fileName + " (" + Store.human(data.length) + ")";
+        } catch (Throwable t) {
+            return "HATA: " + t.getClass().getSimpleName()
+                    + (t.getMessage() == null ? "" : " " + t.getMessage());
+        }
+    }
+
+    private String saveToPublicDownloads(String fileName, byte[] data) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 23
+                    && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 11);
+                return "HATA: depolama izni yok; izni verip tekrar dene";
+            }
+            java.io.File dir = android.os.Environment.getExternalStoragePublicDirectory(
+                    android.os.Environment.DIRECTORY_DOWNLOADS);
+            if (dir == null) return "HATA: Download klasoru bulunamadi";
+            if (!dir.exists() && !dir.mkdirs()) return "HATA: Download klasoru olusturulamadi";
+            java.io.File out = new java.io.File(dir, fileName);
+            java.io.FileOutputStream fos = new java.io.FileOutputStream(out, false);
+            try {
+                fos.write(data);
+                fos.flush();
+            } finally {
+                fos.close();
+            }
+            try {
+                android.media.MediaScannerConnection.scanFile(this,
+                        new String[]{out.getAbsolutePath()}, null, null);
+            } catch (Throwable ignored) {
+            }
+            return out.getAbsolutePath() + " (" + Store.human(data.length) + ")";
+        } catch (Throwable t) {
+            return "HATA: " + t.getClass().getSimpleName()
+                    + (t.getMessage() == null ? "" : " " + t.getMessage());
+        }
     }
 
     private void startAll() {

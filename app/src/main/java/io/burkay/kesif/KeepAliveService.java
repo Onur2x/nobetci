@@ -224,10 +224,12 @@ public class KeepAliveService extends Service {
         }
         // Gorev kaldirilinca surec hemen oldurulebiliyor; 5 sn sonra kisa bir
         // alarmla kendini geri getirmeyi dene (arac uykuya gecmeden once).
+        boolean alarmOk = false;
         try {
-            WatchdogReceiver.scheduleIn(this, 5000L);
+            alarmOk = WatchdogReceiver.scheduleIn(this, 5000L);
         } catch (Throwable ignored) {
         }
+        Trace.log(this, "keep", "gorev sonrasi 5sn alarm=" + alarmOk);
         super.onTaskRemoved(rootIntent);
     }
 

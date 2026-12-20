@@ -9,6 +9,9 @@ public class BootReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        ServiceWatchdog.restart(context, "boot");
+        // Hangi yayin geldigini logda ayirt et: QUICKBOOT_POWERON ise cihaz reboot
+        // olmadan hizli uykudan uyanmis olabilir (uptime artmaya devam eder).
+        String action = intent != null ? intent.getAction() : null;
+        ServiceWatchdog.restart(context, "boot:" + action);
     }
 }

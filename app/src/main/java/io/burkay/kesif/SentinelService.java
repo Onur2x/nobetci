@@ -274,6 +274,11 @@ public class SentinelService extends Service {
                 boolean bound = false;
                 long lastRepair = System.currentTimeMillis();
                 segEventCam = null;
+                segEventMs = 0;
+                // Kanal basina onarim sayaci + parca dosya adi -> baslangic zamani.
+                // Onarimlar ayni _r.mp4 adini ezmesin diye _r1, _r2... kullanilir.
+                int[] repairNo = new int[cams.length];
+                final java.util.Map<String, Long> partStart = new java.util.HashMap<>();
                 for (int ch = 1; ch <= cams.length; ch++) {
                     try {
                         File f = new File(dir, pfx + cams[ch - 1] + "_" + stamp + ".mp4");
@@ -286,6 +291,7 @@ public class SentinelService extends Service {
                         log("kanal " + ch + " addTexture=" + ok);
                         if (ok) {
                             recs[ch - 1] = r;
+                            partStart.put(f.getName(), segStart);
                             bound = true;
                         } else {
                             r.stop();
@@ -369,13 +375,17 @@ public class SentinelService extends Service {
                                 if (recs[i].frames() >= 3) continue;
                                 log("kanal " + (i + 1) + " bos, yeniden baglaniyor");
                                 try {
-                                    File f2 = new File(dir, pfx + cams[i] + "_" + stamp + "_r.mp4");
+                                    repairNo[i]++;
+                                    String rname = pfx + cams[i] + "_" + stamp + "_r" + repairNo[i] + ".mp4";
+                                    File f2 = new File(dir, rname);
                                     recs[i].stop();
                                     File f = new File(dir, pfx + cams[i] + "_" + stamp + ".mp4");
                                     if (f.exists() && f.length() < 64 * 1024) f.delete();
+                                    long rStarted = System.currentTimeMillis();
                                     SurfaceRecorder r = newRec(f2);
                                     if (r != null && Cam.avm().addTexture(r.texture(), i + 1)) {
                                         recs[i] = r;
+                                        partStart.put(rname, rStarted);
                                         repaired = true;
                                     } else {
                                         if (r != null) r.stop();
@@ -448,9 +458,27 @@ public class SentinelService extends Service {
                         recOk + "/" + recTotal);
                 StringBuilder sizes = new StringBuilder("boyutlar:");
                 for (int ch = 1; ch <= cams.length; ch++) {
-                    File f = new File(dir, pfx + cams[ch - 1] + "_" + stamp + ".mp4");
-                    sizes.append(' ').append(cams[ch - 1]).append('=')
-                            .append(f.exists() ? (f.length() / 1024) + "KB" : "yok");
+                    String camName = cams[ch - 1];
+                    String pref = pfx + camName + "_" + stamp;
+                    long total = 0;
+                    int parts = 0;
+                    File[] list = dir.listFiles();
+                    if (list != null) {
+                        for (File f : list) {
+                            String n = f.getName();
+                            if (n.startsWith(pref) && n.endsWith(".mp4") && !n.contains("_klip")) {
+                                total += f.length();
+                                parts++;
+                            }
+                        }
+                    }
+                    sizes.append(' ').append(camName).append('=');
+                    if (total > 0) {
+                        sizes.append(total / 1024).append("KB");
+                        if (parts > 1) sizes.append("(").append(parts).append("parca)");
+                    } else {
+                        sizes.append("yok");
+                    }
                 }
                 log(sizes.toString());
                 Store.trim(dir);
@@ -460,9 +488,11 @@ public class SentinelService extends Service {
                     final String evStamp = stamp;
                     final File evDir = dir;
                     final String evPfx = pfx;
-                    final long evOff = Math.max(0, segEventMs - segStart);
+                    final long evAbsMs = segEventMs;
+                    final java.util.Map<String, Long> evParts = new java.util.HashMap<>(partStart);
                     segEventCam = null;
-                    new Thread(() -> sendEventVideo(evDir, evPfx, evCam, evStamp, evOff), "ev-vid").start();
+                    segEventMs = 0;
+                    new Thread(() -> sendEventVideo(evDir, evPfx, evCam, evStamp, evAbsMs, evParts), "ev-vid").start();
                 }
                 log("segment bitti");
             } catch (Throwable t) {
@@ -506,13 +536,44 @@ public class SentinelService extends Service {
      * kapaninca (en gec ~1 dk sonra) duser. Kesme basarisizsa ve dosya
      * kucukse tum segment gonderilir (ntfy.sh eki siniri ~15MB).
      */
-    private void sendEventVideo(File dir, String pfx, String cam, String stamp, long evOffsetMs) {
+    private void sendEventVideo(File dir, String pfx, String cam, String stamp, long evAbsMs,
+                                java.util.Map<String, Long> partStart) {
         try {
-            File seg = new File(dir, pfx + cam + "_" + stamp + ".mp4");
-            if (!seg.exists() || seg.length() < 64 * 1024) {
-                log("olay video: segment yok/kucuk " + seg.getName());
+            // Onarilmis kanalda ana dosya yoktur; olayin zamanina denk gelen parcayi
+            // (_r1, _r2...) sec ve kirpmayi o parcanin baslangicina gore hesapla.
+            String pref = pfx + cam + "_" + stamp;
+            File seg = null;
+            long segStart = 0;
+            File[] list = dir.listFiles();
+            if (list != null) {
+                long bestStart = Long.MIN_VALUE;
+                File first = null;
+                long firstStart = Long.MAX_VALUE;
+                for (File f : list) {
+                    String n = f.getName();
+                    if (!n.startsWith(pref) || !n.endsWith(".mp4") || n.contains("_klip")) continue;
+                    Long st = partStart.get(n);
+                    long t = st != null ? st : 0L;
+                    if (first == null || t < firstStart) {
+                        first = f;
+                        firstStart = t;
+                    }
+                    if (t <= evAbsMs && t >= bestStart && f.length() > 0) {
+                        bestStart = t;
+                        seg = f;
+                        segStart = t;
+                    }
+                }
+                if (seg == null && first != null) {
+                    seg = first;
+                    segStart = firstStart == Long.MAX_VALUE ? 0L : firstStart;
+                }
+            }
+            if (seg == null || !seg.exists() || seg.length() < 64 * 1024) {
+                log("olay video: segment yok/kucuk " + cam);
                 return;
             }
+            long evOffsetMs = Math.max(0, evAbsMs - segStart);
             long from = Math.max(0, evOffsetMs - 5000);
             long to = evOffsetMs + 15000;
             File clip = new File(dir, "olay_" + cam + "_" + stamp + "_klip.mp4");
@@ -538,11 +599,27 @@ public class SentinelService extends Service {
             String topic = p.getString("ntfy_topic", Ntfy.DEFAULT_TOPIC);
             if (topic == null || topic.trim().isEmpty()) return;
             String server = Ntfy.fromPrefs(p);
-            Ntfy n = new Ntfy(server, topic);
             String when = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
-            String r = n.sendVideo(send, cam + " hareket videosu",
-                    cam + " | olay aninin cevresi ~20 sn | " + (send.length() / 1024) + "KB | " + when, 4);
-            log("olay video " + cam + " (" + (send.length() / 1024) + "KB): " + r);
+            String r = null;
+            for (int attempt = 0; attempt < 3; attempt++) {
+                if (attempt > 0) {
+                    try {
+                        Thread.sleep(8000L);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+                try {
+                    Ntfy n = new Ntfy(server, topic);
+                    r = n.sendVideo(send, cam + " hareket videosu",
+                            cam + " | olay aninin cevresi ~20 sn | " + (send.length() / 1024) + "KB | " + when, 4);
+                } catch (Throwable t) {
+                    r = "hata: " + t;
+                }
+                log("olay video " + cam + " (" + (send.length() / 1024) + "KB): " + r);
+                if (r != null && r.startsWith("ok")) break;
+                if (attempt < 2) log("olay video " + cam + " tekrar deniyor");
+            }
         } catch (Throwable t) {
             log("olay video hata: " + t);
         }
@@ -646,15 +723,16 @@ public class SentinelService extends Service {
         String topic = p.getString("ntfy_topic", Ntfy.DEFAULT_TOPIC);
         if (topic == null || topic.trim().isEmpty()) return;
         String server = Ntfy.fromPrefs(p);
-        int attempts = retry ? 2 : 1;
+        int attempts = retry ? 4 : 1;
+        long[] backoffMs = {5000L, 15000L, 30000L};
         for (int attempt = 0; attempt < attempts; attempt++) {
             if (attempt > 0) {
                 try {
-                    Thread.sleep(5000);
+                    Thread.sleep(backoffMs[Math.min(attempt - 1, backoffMs.length - 1)]);
                 } catch (InterruptedException e) {
                     return;
                 }
-                log("ntfy " + cam + " tekrar deniyor");
+                log("ntfy " + cam + " tekrar deniyor (" + attempt + "/" + (attempts - 1) + ")");
             }
             try {
                 Ntfy n = new Ntfy(server, topic);

@@ -27,10 +27,10 @@ public class WatchdogReceiver extends BroadcastReceiver {
     }
 
     /** Alarmi simdi + delayMs sonrasina kurar (kisa gecikmeli kendini toparlama icin). */
-    public static void scheduleIn(Context c, long delayMs) {
+    public static boolean scheduleIn(Context c, long delayMs) {
         try {
             AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
-            if (am == null) return;
+            if (am == null) return false;
             Intent i = new Intent(c, WatchdogReceiver.class);
             int flags = PendingIntent.FLAG_UPDATE_CURRENT
                     | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
@@ -42,13 +42,15 @@ public class WatchdogReceiver extends BroadcastReceiver {
             if (Build.VERSION.SDK_INT >= 23) {
                 try {
                     am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
-                    return;
+                    return true;
                 } catch (Throwable ignored) {
                     // Guvenlik/izin istisnasi olursa esnek kuruluma don.
                 }
             }
             am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
+            return true;
         } catch (Throwable ignored) {
+            return false;
         }
     }
 

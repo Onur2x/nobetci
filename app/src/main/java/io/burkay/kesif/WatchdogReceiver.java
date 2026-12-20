@@ -23,6 +23,11 @@ public class WatchdogReceiver extends BroadcastReceiver {
     private static final long WAKE_MS = 45_000L;
 
     public static void schedule(Context c) {
+        scheduleIn(c, INTERVAL_MS);
+    }
+
+    /** Alarmi simdi + delayMs sonrasina kurar (kisa gecikmeli kendini toparlama icin). */
+    public static void scheduleIn(Context c, long delayMs) {
         try {
             AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
             if (am == null) return;
@@ -30,7 +35,7 @@ public class WatchdogReceiver extends BroadcastReceiver {
             int flags = PendingIntent.FLAG_UPDATE_CURRENT
                     | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
             PendingIntent pi = PendingIntent.getBroadcast(c, REQ, i, flags);
-            long at = SystemClock.elapsedRealtime() + INTERVAL_MS;
+            long at = SystemClock.elapsedRealtime() + Math.max(1000L, delayMs);
             // WAKEUP + allowWhileIdle: cihaz derin uykudayken de calisir.
             // targetSdk 28 (< 31) oldugu icin setExactAndAllowWhileIdle ek izin
             // istemez; kesin saat, Doze'daki 9-15 dk seyreltmesini onler.
@@ -61,9 +66,33 @@ public class WatchdogReceiver extends BroadcastReceiver {
             }
         } catch (Throwable ignored) {
         }
+        // goAsync: onReceive donduktan sonra da surecin onceligi dusmesin;
+        // servis geri getirme ve DURUM gonderimi bu surede tamamlansin.
+        final PendingResult pending;
+        try {
+            pending = goAsync();
+        } catch (Throwable t) {
+            Trace.log(context, "watchdog", "goAsync hata: " + t);
+            handle(context);
+            return;
+        }
         Trace.log(context, "watchdog", "alarm pid=" + android.os.Process.myPid()
                 + " uptime=" + (SystemClock.elapsedRealtime() / 1000) + "sn");
+        handle(context);
+        new Thread(() -> {
+            try {
+                Thread.sleep(15000L);
+            } catch (InterruptedException ignored) {
+            }
+            try {
+                if (pending != null) pending.finish();
+            } catch (Throwable ignored) {
+            }
+        }, "wd-async").start();
+    }
+
+    private static void handle(Context context) {
         schedule(context);
-        ServiceWatchdog.restart(context);
+        ServiceWatchdog.restart(context, "alarm");
     }
 }

@@ -10,10 +10,23 @@ public class ServiceWatchdog extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        restart(context);
+        restart(context, "broadcast");
     }
 
     public static void restart(Context c) {
+        restart(c, "?");
+    }
+
+    /**
+     * @param source restart'i tetikleyen yol (alarm/job/erisim/boot/broadcast);
+     *               tani logunda surecin neden geri geldigini ayirt etmek icin.
+     */
+    public static void restart(Context c, String source) {
+        if (c == null) return;
+        try {
+            Trace.log(c, "watchdog", "restart kaynak=" + source);
+        } catch (Throwable ignored) {
+        }
         try {
             WatchdogReceiver.schedule(c);
         } catch (Throwable ignored) {

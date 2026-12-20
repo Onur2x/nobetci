@@ -17,7 +17,7 @@ public class KeepAccessibility extends AccessibilityService {
         super.onServiceConnected();
         Log.d("KeepAccess", "baglandi");
         try {
-            ServiceWatchdog.restart(this);
+            ServiceWatchdog.restart(this, "erisim");
         } catch (Throwable ignored) {
         }
     }

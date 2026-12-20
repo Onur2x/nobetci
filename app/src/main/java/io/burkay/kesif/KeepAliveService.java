@@ -222,6 +222,12 @@ public class KeepAliveService extends Service {
             else startService(i);
         } catch (Throwable ignored) {
         }
+        // Gorev kaldirilinca surec hemen oldurulebiliyor; 5 sn sonra kisa bir
+        // alarmla kendini geri getirmeyi dene (arac uykuya gecmeden once).
+        try {
+            WatchdogReceiver.scheduleIn(this, 5000L);
+        } catch (Throwable ignored) {
+        }
         super.onTaskRemoved(rootIntent);
     }
 

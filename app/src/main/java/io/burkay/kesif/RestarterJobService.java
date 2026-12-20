@@ -8,7 +8,7 @@ public class RestarterJobService extends JobService {
 
     @Override
     public boolean onStartJob(JobParameters params) {
-        ServiceWatchdog.restart(this);
+        ServiceWatchdog.restart(this, "job");
         return false;
     }
 

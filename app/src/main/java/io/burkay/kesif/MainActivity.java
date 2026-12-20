@@ -1397,14 +1397,16 @@ public class MainActivity extends Activity {
 
     /** ADB dugmesi: ne yapmak istedigini sorar (tek tusla sessizce beklemek yerine). */
     private void adbMenu() {
-        final String[] items = {
-                "Baglan + kur (ADB)",
-                "Tum adresleri test et (tani)",
-                "ADB ayarlarini ac (TestTools)",
-                "Cihaz bilgisi (IMEI / ulke kodu)",
-                "ADB tani (bagliyken)",
-                "BYD HAL kesfi (salt okunur)",
-        };
+        final boolean helperOn = prefs.getBoolean("adb_helper", false);
+        final java.util.List<String> list = new java.util.ArrayList<>();
+        list.add("Baglan + kur (ADB)");
+        list.add("Tum adresleri test et (tani)");
+        list.add("ADB ayarlarini ac (TestTools)");
+        list.add("Cihaz bilgisi (IMEI / ulke kodu)");
+        list.add("ADB tani (bagliyken)");
+        list.add("BYD HAL kesfi (salt okunur)");
+        if (helperOn) list.add("ADB yardimciyi kapat");
+        final String[] items = list.toArray(new String[0]);
         new AlertDialog.Builder(this)
                 .setTitle("ADB yardimci")
                 .setItems(items, (d, w) -> {
@@ -1427,10 +1429,18 @@ public class MainActivity extends Activity {
                         case 4:
                             runAdb("ADB tani...", "ADB tani", () -> AdbHelper.diag(this));
                             break;
-                        default:
+                        case 5:
                             runAdb("BYD HAL kesfi (salt okunur)...", "BYD HAL kesfi",
                                     () -> AndroidHal.runAndSave(this),
                                     new java.io.File(AndroidHal.reportDir(this), "hal_discovery.json"));
+                            break;
+                        default:
+                            prefs.edit().putBoolean("adb_helper", false).apply();
+                            AdbHelper.setHold(this, false);
+                            stopService(new Intent(this, AdbHelperService.class));
+                            setStatus("ADB yardimci kapatildi");
+                            Toast.makeText(this, "ADB yardimci kapatildi; arka planda ADB denemesi yapilmaz",
+                                    Toast.LENGTH_LONG).show();
                             break;
                     }
                 })

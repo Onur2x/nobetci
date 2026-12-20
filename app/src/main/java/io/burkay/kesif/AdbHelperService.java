@@ -58,6 +58,10 @@ public class AdbHelperService extends Service {
                     break;
                 }
                 if (System.currentTimeMillis() < retryAfter) continue;
+                // Aracta "ADB'ye izin ver" penceresi her denemede acilir; onay
+                // beklenmeye basladiysa kullanici menuden yeniden baglanana kadar
+                // arka planda deneme yapma (aracin uyarisini tekrarlamamak icin).
+                if (AdbHelper.onHold(app)) continue;
                 try {
                     AdbClient cl = AdbHelper.conn(app);
                     if (cl == null) {

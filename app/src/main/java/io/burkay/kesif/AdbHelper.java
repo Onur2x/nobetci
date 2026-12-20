@@ -21,6 +21,23 @@ public final class AdbHelper {
 
     /** Son calisan ADB adresi ("host:port") — hizli yol icin kaydedilir. */
     static final String PREF_ENDPOINT = "adb_endpoint";
+    /**
+     * true iken arka plandaki ADB izleyicisi (AdbHelperService) baglanti denemez.
+     * Aracta "ADB'ye izin ver / bu cihaza guven" penceresi her baglanti
+     * denemesinde acildigi icin, onay beklenmeye baslandiginda otomatik denemeler
+     * duraklatilir; kullanici menuden "Baglan + kur (ADB)" deyince temizlenir.
+     */
+    static final String PREF_HOLD = "adb_hold";
+
+    static boolean onHold(Context c) {
+        android.content.SharedPreferences p = prefs(c);
+        return p != null && p.getBoolean(PREF_HOLD, false);
+    }
+
+    static void setHold(Context c, boolean hold) {
+        android.content.SharedPreferences p = prefs(c);
+        if (p != null) p.edit().putBoolean(PREF_HOLD, hold).apply();
+    }
 
     private static AdbClient client;
     private static volatile String lastAdbStatus = "baglanti yok";
@@ -137,6 +154,11 @@ public final class AdbHelper {
         if (s != null && (s.contains("onay") || s.contains("izin"))) {
             pendingApproval = true;
             bestStatus = s + " (" + host + ":" + port + ")";
+            if (!onHold(c)) {
+                Trace.log(c, "adb", "onay bekleniyor; arka plan ADB denemeleri duraklatildi "
+                        + "(menuden 'Baglan + kur (ADB)' ile yeniden denenir)");
+            }
+            setHold(c, true);
         } else if (s != null && (preferStatus(s) || bestStatus == null)) {
             bestStatus = s;
         }
@@ -176,6 +198,7 @@ public final class AdbHelper {
      * Tarama sinirlidir: once son calisan adres, sonra bilinen kombinasyonlar.
      */
     public static String probeTable(Context c) {
+        setHold(c, false);
         StringBuilder sb = new StringBuilder();
         AdbKey key = AdbKey.get(c);
         if (key == null) return "RSA anahtari uretilemedi";
@@ -492,6 +515,7 @@ public final class AdbHelper {
 
     /** Tek tusla tum kurulum: ADB + erisilebilirlik + izleyici. */
     public static String setup(Context c) {
+        setHold(c, false);
         AdbClient cl = conn(c);
         if (cl == null) {
             StringBuilder sb = new StringBuilder("ADB YOK: ");

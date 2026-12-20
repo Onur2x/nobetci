@@ -1409,43 +1409,46 @@ public class MainActivity extends Activity {
         list.add("Cihaz bilgisi (IMEI / ulke kodu)");
         list.add("ADB tani (bagliyken)");
         list.add("BYD HAL kesfi (salt okunur)");
+        final java.io.File halFile = new java.io.File(AndroidHal.reportDir(this), "hal_discovery.json");
+        if (halFile.isFile()) list.add("HAL raporunu log olarak telefona gonder");
         if (helperOn) list.add("ADB yardimciyi kapat");
         final String[] items = list.toArray(new String[0]);
         new AlertDialog.Builder(this)
                 .setTitle("ADB yardimci")
                 .setItems(items, (d, w) -> {
-                    switch (w) {
-                        case 0:
-                            runAdb("ADB araniyor...", "ADB kurulum",
-                                    () -> AdbHelper.setup(this));
-                            break;
-                        case 1:
-                            runAdb("Adresler test ediliyor...", "ADB adres testi",
-                                    () -> AdbHelper.probeTable(this));
-                            break;
-                        case 2:
-                            setStatus("ADB ayarlari aciliyor...");
-                            showText("ADB ayarlari", BydDevTools.openAdbSettings(this));
-                            break;
-                        case 3:
-                            showText("Cihaz bilgisi", DeviceInfo.summary(this));
-                            break;
-                        case 4:
-                            runAdb("ADB tani...", "ADB tani", () -> AdbHelper.diag(this));
-                            break;
-                        case 5:
-                            runAdb("BYD HAL kesfi (salt okunur)...", "BYD HAL kesfi",
-                                    () -> AndroidHal.runAndSave(this),
-                                    new java.io.File(AndroidHal.reportDir(this), "hal_discovery.json"));
-                            break;
-                        default:
+                    String choice = items[w];
+                    if (choice.startsWith("Baglan")) {
+                        runAdb("ADB araniyor...", "ADB kurulum",
+                                () -> AdbHelper.setup(this));
+                    } else if (choice.startsWith("Tum adresleri")) {
+                        runAdb("Adresler test ediliyor...", "ADB adres testi",
+                                () -> AdbHelper.probeTable(this));
+                    } else if (choice.startsWith("ADB ayarlarini")) {
+                        setStatus("ADB ayarlari aciliyor...");
+                        showText("ADB ayarlari", BydDevTools.openAdbSettings(this));
+                    } else if (choice.startsWith("Cihaz bilgisi")) {
+                        showText("Cihaz bilgisi", DeviceInfo.summary(this));
+                    } else if (choice.startsWith("ADB tani")) {
+                        runAdb("ADB tani...", "ADB tani", () -> AdbHelper.diag(this));
+                    } else if (choice.startsWith("BYD HAL")) {
+                        runAdb("BYD HAL kesfi (salt okunur)...", "BYD HAL kesfi",
+                                () -> AndroidHal.runAndSave(this), halFile);
+                    } else if (choice.startsWith("HAL raporunu")) {
+                        try {
+                            String body = readLogText(halFile);
+                            showLogDialog("HAL raporu (log)", body, body, halFile,
+                                    "application/json; charset=utf-8",
+                                    "Kopyala ile panoya al veya Telefona gonder ile ntfy ekine gonder.");
+                        } catch (Throwable t) {
+                            showText("HAL raporu", "Rapor okunamadi: " + t.getClass().getSimpleName());
+                        }
+                    } else {
                             prefs.edit().putBoolean("adb_helper", false).apply();
                             AdbHelper.setHold(this, false);
                             stopService(new Intent(this, AdbHelperService.class));
                             setStatus("ADB yardimci kapatildi");
                             Toast.makeText(this, "ADB yardimci kapatildi; arka planda ADB denemesi yapilmaz",
                                     Toast.LENGTH_LONG).show();
-                            break;
                     }
                 })
                 .setNegativeButton("Kapat", null)
@@ -1474,18 +1477,31 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 setStatus(title + ": " + out.replace('\n', ' '));
                 updateKorumaBtn();
-                showText(title, out, shareFile);
+                if (shareFile != null && shareFile.isFile()) {
+                    // Raporu sistem paylasim ekranina vermek yerine uygulama
+                    // icinde log olarak goster: tam metin + Kopyala + telefona gonder.
+                    String body;
+                    try {
+                        body = out + "\n\n--- tam rapor (" + shareFile.getName() + ") ---\n"
+                                + readLogText(shareFile);
+                    } catch (Throwable t) {
+                        body = out + "\n\n(rapor okunamadi: " + t.getClass().getSimpleName() + ")";
+                    }
+                    String preview = body.length() > 200000
+                            ? body.substring(0, 200000) + "\n...(kisaltildi; tamami dosyada)"
+                            : body;
+                    showLogDialog(title, preview, body, shareFile, "application/json; charset=utf-8",
+                            body.length() > 200000 ? "Metin kisaltildi; dosyanin tamami telefon/ntfy ekiyle gider."
+                                    : "Kopyala ile panoya al veya Telefona gonder ile ntfy ekine gonder.");
+                } else {
+                    showText(title, out);
+                }
             });
         }, "adb-ui").start();
     }
 
     /** Kaydirilabilir, secilebilir metin penceresi. */
     private void showText(String title, String text) {
-        showText(title, text, null);
-    }
-
-    /** Metin penceresi; shareFile doluysa "JSON paylas" dugmesiyle sistem paylasim ekranini acar. */
-    private void showText(String title, String text, final java.io.File shareFile) {
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextSize(11f);
@@ -1496,35 +1512,52 @@ public class MainActivity extends Activity {
         AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle(title)
                 .setView(sv)
-                .setPositiveButton("Kapat", null);
-        if (shareFile != null && shareFile.isFile()) {
-            b.setNeutralButton("JSON paylas", (d, w) -> shareDiagFile(shareFile));
-        }
+                .setPositiveButton("Kapat", null)
+                .setNegativeButton("Kopyala", (d, w) -> copyToClipboard(text, "Metin panoya kopyalandi (" + text.length() + " karakter)"));
         b.show();
     }
 
-    /** Tani raporunu (JSON) icerik URI'siyle sistem paylasim ekranina verir (ADB gerekmez). */
-    private void shareDiagFile(java.io.File f) {
-        shareFile(f, "application/json", "HAL raporunu paylas");
+    private void copyToClipboard(String text, String toast) {
+        try {
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Nobetci", text));
+            }
+            Toast.makeText(this, toast, Toast.LENGTH_SHORT).show();
+        } catch (Throwable t) {
+            Toast.makeText(this, "Kopyalanamadi: " + t.getClass().getSimpleName(), Toast.LENGTH_SHORT).show();
+        }
     }
 
-    /** Dosyayi icerik URI'siyle sistem paylasim ekranina verir (ADB/Web gerekmez). */
-    private void shareFile(java.io.File f, String mime, String chooserTitle) {
-        try {
-            Uri u = DiagProvider.uriFor(f);
-            Intent send = new Intent(Intent.ACTION_SEND);
-            send.setType(mime);
-            send.putExtra(Intent.EXTRA_STREAM, u);
-            send.putExtra(Intent.EXTRA_SUBJECT, f.getName());
-            try {
-                send.setClipData(android.content.ClipData.newUri(getContentResolver(), f.getName(), u));
-            } catch (Throwable ignored) {
-            }
-            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(Intent.createChooser(send, chooserTitle));
-        } catch (Throwable t) {
-            Toast.makeText(this, "Paylasilamadi: " + t.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
+    /**
+     * Dosyayi ntfy konusuna ek olarak gonderir (telefon bildirimindeki ek
+     * baglantisiyla acilir). Web veya sistem paylasim ekrani gerekmez.
+     */
+    private void sendLogToPhone(final java.io.File f, final String title, final String caption, final String mime) {
+        if (f == null || !f.isFile()) {
+            Toast.makeText(this, "Gonderilecek dosya yok", Toast.LENGTH_SHORT).show();
+            return;
         }
+        final String srv = Ntfy.fromPrefs(prefs);
+        final String tp = prefs.getString("ntfy_topic", Ntfy.DEFAULT_TOPIC);
+        if (tp == null || tp.trim().isEmpty()) {
+            Toast.makeText(this, "ntfy konu adi bos (Ayarlar)", Toast.LENGTH_LONG).show();
+            return;
+        }
+        setStatus("Telefona gonderiliyor: " + f.getName() + "...");
+        Toast.makeText(this, "Telefona gonderiliyor...", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            String r = new Ntfy(srv, tp).sendFile(f, title, caption, 3, mime);
+            boolean ok = r != null && r.startsWith("ok");
+            Trace.log(this, "paylas", "ntfy " + f.getName() + " (" + Store.human(f.length()) + "): " + r);
+            final String res = r;
+            runOnUiThread(() -> {
+                setStatus("Telefona gonderim: " + (ok ? "OK" : "HATA") + " " + res);
+                Toast.makeText(this, ok ? "Telefona gonderildi (" + f.getName() + ")"
+                        : "Gonderilemedi: " + res, Toast.LENGTH_LONG).show();
+            });
+        }, "log-send").start();
     }
 
     /**
@@ -1574,7 +1607,16 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 setStatus(e == null ? "Log hazir (" + Store.human(full.getBytes().length) + ")"
                         : "Log hatasi: " + e);
-                showLogDialog(full, snap, e == null && snap.isFile());
+                int n = full.length();
+                String preview = n > 12000
+                        ? "(...ilk " + (n - 12000) + " karakter dosyada; asagida son 12000 karakter...)\n"
+                                + full.substring(n - 12000)
+                        : full;
+                showLogDialog("Park logu", preview, full, e == null && snap.isFile() ? snap : null,
+                        "text/plain; charset=utf-8",
+                        e == null && snap.isFile()
+                                ? "Kopyala ile panoya al veya Telefona gonder ile ntfy ekine gonder."
+                                : "Log hazirlanamadi: " + e);
             });
         }, "log-share").start();
     }
@@ -1598,11 +1640,12 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void showLogDialog(final String full, final java.io.File snap, final boolean canShare) {
-        int n = full.length();
-        final String preview = n > 12000
-                ? "(...ilk " + (n - 12000) + " karakter dosyada; asagida son 12000 karakter...)\n" + full.substring(n - 12000)
-                : full;
+    /**
+     * Log/rapor penceresi: metin goruntusu + Kopyala + (dosya varsa) ntfy ile
+     * telefona gonder. Sistem paylasim ekranina (ACTION_SEND) bagimli degildir.
+     */
+    private void showLogDialog(final String title, final String preview, final String fullText,
+                               final java.io.File sendFile, final String mime, final String hint) {
         TextView tv = new TextView(this);
         tv.setText(preview);
         tv.setTextSize(10f);
@@ -1612,26 +1655,16 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(tv);
         AlertDialog.Builder b = new AlertDialog.Builder(this)
-                .setTitle("Park logu (" + Store.human(full.getBytes().length) + ")")
+                .setTitle(title + " (" + Store.human(fullText.getBytes().length) + ")")
                 .setView(sv)
                 .setPositiveButton("Kapat", null)
-                .setNegativeButton("Kopyala", (d, w) -> {
-                    try {
-                        android.content.ClipboardManager cm =
-                                (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                        if (cm != null) {
-                            cm.setPrimaryClip(android.content.ClipData.newPlainText("Nobetci park logu", full));
-                        }
-                        Toast.makeText(this, "Log panoya kopyalandi (" + full.length() + " karakter)",
-                                Toast.LENGTH_SHORT).show();
-                    } catch (Throwable t) {
-                        Toast.makeText(this, "Kopyalanamadi: " + t.getClass().getSimpleName(),
-                                Toast.LENGTH_SHORT).show();
-                    }
-                });
-        if (canShare) {
-            b.setNeutralButton("Paylas", (d, w) -> shareFile(snap, "text/plain", "Park logunu paylas"));
+                .setNegativeButton("Kopyala",
+                        (d, w) -> copyToClipboard(fullText, "Panoya kopyalandi (" + fullText.length() + " karakter)"));
+        if (sendFile != null && sendFile.isFile()) {
+            b.setNeutralButton("Telefona gonder", (d, w) -> sendLogToPhone(sendFile,
+                    title.startsWith("Park") ? "TANI LOG" : "HAL RAPORU", hint, mime));
         }
+        b.setMessage(hint);
         b.show();
     }
 

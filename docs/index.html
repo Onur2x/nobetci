@@ -202,6 +202,7 @@
   .card img{width:100%;display:block;background:#000;max-height:70vh;object-fit:contain;cursor:zoom-in}
   .card video{width:100%;display:block;background:#000;max-height:70vh}
   .card .msg{padding:10px 14px 12px;font-size:12.5px;color:var(--muted);white-space:pre-wrap;line-height:1.5;border-top:1px solid var(--line)}
+  .card .att{display:block;padding:10px 14px;font-size:12.5px;color:var(--accent);text-decoration:underline;word-break:break-all}
   .empty{color:var(--muted);text-align:center;padding:36px 18px;font-size:13px;line-height:1.6;
     border:1px dashed var(--line2);border-radius:16px;background:rgba(255,255,255,.02)}
   a.dl{color:var(--accent)}
@@ -756,7 +757,7 @@ function liveFrames(){
   if(!liveCam) return [];
   return allItems.filter(it => {
     if(!it.attachment || !it.attachment.url) return false;
-    if(/\.mp4(\?|$)/i.test(it.attachment.url)) return false;
+    if(/\.(mp4|txt|log|json)(\?|$)/i.test(it.attachment.url)) return false;
     if((it.time || 0) * 1000 < liveStartMs - 5000) return false;
     if(camOf(it) !== liveCam) return false;
     const s = ((it.message||'') + ' ' + (it.title||''));
@@ -1581,10 +1582,12 @@ function renderFeed(){
     const att = it.attachment;
     const imgUrl = att && att.url ? att.url : null;
     const isVid = !!imgUrl && /\.mp4(\?|$)/i.test(imgUrl);
+    const isTxt = !!imgUrl && /\.(txt|log|json)(\?|$)/i.test(imgUrl);
     const timeStr = fmtFull(it.time);
+    const attName = isTxt ? (String(imgUrl).split('?')[0].split('/').pop() || 'dosya') : '';
     card.innerHTML = `
       <div class="head"><span class="title">${esc(cam)}</span><span class="time">${timeStr}</span><span class="tools"></span></div>
-      ${imgUrl ? (isVid ? `<video src="${imgUrl}" controls playsinline preload="metadata"></video>` : `<img src="${imgUrl}" loading="lazy" />`) : ''}
+      ${imgUrl ? (isTxt ? `<a class="att" href="${imgUrl}" target="_blank" rel="noopener" download="${esc(attName)}">Ek: ${esc(attName)}</a>` : (isVid ? `<video src="${imgUrl}" controls playsinline preload="metadata"></video>` : `<img src="${imgUrl}" loading="lazy" />`)) : ''}
       ${it.message ? `<div class="msg">${esc(it.message)}</div>` : ''}
     `;
     const tools = card.querySelector('.tools');

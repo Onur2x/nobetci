@@ -105,6 +105,45 @@ public final class Ntfy {
         }
     }
 
+    /**
+     * Metin/JSON gibi dosyalari ek olarak gonderir (log, HAL raporu). Sistem
+     * paylasim ekranina bagimli degildir; telefon ntfy bildirimindeki ek
+     * baglantisindan dosyayi acar. ntfy eki siniri ~15MB.
+     */
+    public String sendFile(File file, String title, String caption, int priority, String contentType) {
+        if (!configured()) return "konu bos";
+        if (file == null || !file.exists()) return "dosya yok";
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(server + "/" + topic).openConnection();
+            c.setRequestMethod("PUT");
+            c.setDoOutput(true);
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(60000);
+            c.setRequestProperty("Filename", file.getName());
+            c.setRequestProperty("Title", enc(title));
+            c.setRequestProperty("Message", enc(caption));
+            c.setRequestProperty("Priority", String.valueOf(priority));
+            c.setRequestProperty("Tags", "page_facing_up");
+            c.setRequestProperty("Content-Type", contentType == null ? "application/octet-stream" : contentType);
+            c.setFixedLengthStreamingMode((int) Math.min(file.length(), Integer.MAX_VALUE));
+            OutputStream os = c.getOutputStream();
+            FileInputStream fis = new FileInputStream(file);
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = fis.read(buf)) > 0) os.write(buf, 0, n);
+            fis.close();
+            os.close();
+            String r = read(c);
+            int code = c.getResponseCode();
+            return (code >= 200 && code < 300 ? "ok(" + code + ") " : "HTTP " + code + " ") + r;
+        } catch (Throwable t) {
+            return "hata: " + t;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
     /** Video eki (MP4) gonderir. ntfy.sh eki siniri ~15MB; buyukse cagiran taraf kirmali. */
     public String sendVideo(File video, String title, String caption, int priority) {
         if (!configured()) return "konu bos";

@@ -63,7 +63,7 @@ Klima, koltuk, kapı veya başka yazma komutu **geliştirilmedi**.
 - `MainActivity.java`: ADB yardımcı menüsüne "BYD HAL kesfi (salt okunur)" eklendi (mevcut "ADB tani" da artık ADB tanı bölümünü içerir). HAL sonuç penceresinde **"JSON paylas"** düğmesi vardır; `hal_discovery.json`'ı sistem paylaşım ekranına (WhatsApp/e-posta vb.) verir, ADB gerekmez.
 - `DiagProvider.java`: `io.burkay.kesif.diag` yetkili, `exported=false` içerik sağlayıcı; yalnızca `files/diag/hal_discovery.json` dosyasını salt-okuma açar, `DISPLAY_NAME`/`SIZE` sorgusunu yanıtlar.
 - `Status.java`: `json`'a `halAgo/halFound/halRead/halDenied/halRes`, `diag`'a HAL keşif özeti eklendi.
-- PWA (`docs/index.html`): `HAL` ve `ADBTANI` mesajları tanı kutusunda gösterilir; kilit ekranı bildirimlerinde hassas sayılıp maskelenir. `docs/sw.js` CACHE `nobetci-v19`.
+- PWA (`docs/index.html`): `HAL` ve `ADBTANI` mesajları tanı kutusunda gösterilir; kilit ekranı bildirimlerinde hassas sayılıp maskelenir. `docs/sw.js` CACHE `nobetci-v20` (v19: HAL/ADBTANI; v20: metin/JSON ntfy ekleri beslemede indirilebilir baglanti olarak gosterilir).
 
 ## 4. Testler ve derleme (bu makinede gerçekten çalıştırıldı)
 

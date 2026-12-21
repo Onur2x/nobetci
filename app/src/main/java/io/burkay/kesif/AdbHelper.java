@@ -405,6 +405,12 @@ public final class AdbHelper {
             cl.shell("cmd appops set " + PKG + " RUN_ANY_IN_BACKGROUND allow", T);
             cl.shell("settings put global wifi_sleep_policy 3", T);
             cl.shell("svc wifi enable", T);
+            // Arac kapaninca head unit uykuya geciyor (ekran kapanmadan proses
+            // olduruluyor, alarm calismiyor). Sarjdayken ekrani/CPU'yu acik tut:
+            // Yoldas yardimcisinin "CPU ve Wi-Fi destegi"nin ADB karsiligi.
+            // Kullanici ADB baglantisini kesince/geri alinca ayar tekrar yazilir.
+            cl.shell("settings put global stay_on_while_plugged_in 7", T);
+            cl.shell("svc power stayon true", T);
             String list = cl.shellLine("settings get secure enabled_accessibility_services", T);
             return list != null && list.contains(KeepAccessibility.class.getName());
         } catch (Throwable ignored) {

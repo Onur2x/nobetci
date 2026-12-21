@@ -1449,6 +1449,17 @@ public class MainActivity extends Activity {
                             prefs.edit().putBoolean("adb_helper", false).apply();
                             AdbHelper.setHold(this, false);
                             stopService(new Intent(this, AdbHelperService.class));
+                            // Yardimci kapatilinca "sarjda ekrani acik tut" ayarini geri al.
+                            new Thread(() -> {
+                                try {
+                                    AdbClient cl = AdbHelper.conn(this);
+                                    if (cl != null) {
+                                        cl.shell("settings put global stay_on_while_plugged_in 0", 5000);
+                                        cl.shell("svc power stayon false", 5000);
+                                    }
+                                } catch (Throwable ignored) {
+                                }
+                            }, "adb-stayon-off").start();
                             setStatus("ADB yardimci kapatildi");
                             Toast.makeText(this, "ADB yardimci kapatildi; arka planda ADB denemesi yapilmaz",
                                     Toast.LENGTH_LONG).show();

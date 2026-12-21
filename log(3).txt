@@ -1,0 +1,176 @@
+12-21 05:27:25  hareket Sag skor=0.006/esik=0.158 gece
+12-21 05:27:27  hareket On skor=0.004/esik=0.151 gece
+12-21 05:27:29  hareket Arka skor=0.004/esik=0.151 gece
+12-21 05:27:31  hareket Sol skor=0.006/esik=0.156 gece
+12-21 05:27:33  hareket Sag skor=0.006/esik=0.158 gece
+12-21 05:27:35  hareket On skor=0.004/esik=0.151 gece
+12-21 05:27:37  hareket Arka skor=0.004/esik=0.152 gece
+12-21 05:27:38  hareket Sol skor=0.006/esik=0.156 gece
+12-21 05:27:40  hareket Sag skor=0.006/esik=0.158 gece
+12-21 05:27:42  hareket On skor=0.004/esik=0.151 gece
+12-21 05:27:44  hareket Arka skor=0.004/esik=0.151 gece
+12-21 05:27:45  hareket Sol skor=0.006/esik=0.156 gece
+12-21 05:27:47  hareket Sag skor=0.006/esik=0.158 gece
+12-21 05:27:49  hareket On skor=0.004/esik=0.151 gece
+12-21 05:27:51  hareket Arka skor=0.004/esik=0.151 gece
+12-21 05:27:53  hareket Sol skor=0.006/esik=0.156 gece
+12-21 05:27:55  hareket Sag skor=0.006/esik=0.158 gece
+12-21 05:27:56  hareket On skor=0.004/esik=0.151 gece
+12-21 05:27:58  hareket Arka skor=0.004/esik=0.151 gece
+12-21 05:28:00  hareket Sol skor=0.006/esik=0.156 gece
+12-21 05:28:02  hareket Sag skor=0.006/esik=0.158 gece
+12-21 05:28:04  hareket On skor=0.004/esik=0.151 gece
+12-21 05:28:05  hareket Arka skor=0.004/esik=0.151 gece
+12-21 05:28:07  hareket Sol skor=0.006/esik=0.156 gece
+12-21 05:28:09  hareket Sag skor=0.006/esik=0.158 gece
+12-21 05:28:11  hareket On skor=0.004/esik=0.152 gece
+12-21 05:28:11  [adb] onay bekleniyor; arka plan ADB denemeleri duraklatildi (menuden 'Baglan + kur (ADB)' ile yeniden denenir)
+12-21 05:28:13  hareket Arka skor=0.004/esik=0.151 gece
+12-21 05:28:14  hareket Sol skor=0.006/esik=0.156 gece
+12-21 05:28:16  hareket Sag skor=0.006/esik=0.158 gece
+12-21 05:28:18  [watchdog] alarm pid=6009 uptime=23053sn
+12-21 05:28:18  [watchdog] restart kaynak=alarm
+12-21 05:28:19  [watchdog] ekran=acik akis=canli hb=canli streamIdle=0sn sonDurum=4sn
+12-21 05:28:19  hareket On skor=0.004/esik=0.151 gece
+12-21 05:28:20  boyutlar: Arka=14702KB Sol=14669KB Sag=14527KB On=14451KB
+12-21 05:28:20  segment bitti
+12-21 05:28:20  tur: awake=true avmAcik=true mcu=1 (true)
+12-21 05:28:20  kanal 1 addTexture=true
+12-21 05:28:20  kanal 2 addTexture=true
+12-21 05:28:21  kanal 3 addTexture=true
+12-21 05:28:21  kanal 4 addTexture=true
+12-21 05:28:21  startPreview=true
+12-21 05:28:23  foto Arka=true 113KB
+12-21 05:28:24  hareket Arka skor=0.004/esik=0.152 gece
+12-21 05:28:24  foto Sol=true 162KB
+12-21 05:28:24  hareket Sol skor=0.006/esik=0.156 gece
+12-21 05:28:24  foto Sag=true 161KB
+12-21 05:28:24  hareket Sag skor=0.006/esik=0.158 gece
+12-21 05:28:24  foto On=true 114KB
+12-21 05:28:24  hareket On skor=0.004/esik=0.151 gece
+12-21 05:28:24  hareket Sol skor=0.006/esik=0.156 gece
+12-21 05:28:26  hareket Sag skor=0.006/esik=0.158 gece
+12-21 05:28:28  hareket On skor=0.004/esik=0.151 gece
+12-21 05:28:30  hareket Arka skor=0.004/esik=0.151 gece
+12-21 05:28:32  hareket Sol skor=0.006/esik=0.156 gece
+12-21 05:28:32  kanal 4 bos, yeniden baglaniyor
+12-21 05:28:33  hareket Sag skor=0.006/esik=0.158 gece
+12-21 05:28:35  hareket On skor=0.004/esik=0.151 gece
+12-21 05:28:37  hareket Arka skor=0.004/esik=0.151 gece
+12-21 05:28:39  hareket Sol skor=0.006/esik=0.156 gece
+12-21 05:28:40  hareket Sag skor=0.006/esik=0.158 gece
+12-21 05:28:42  hareket On skor=0.004/esik=0.152 gece
+12-21 05:28:44  hareket Arka skor=0.004/esik=0.151 gece
+12-21 05:28:46  hareket Sol skor=0.006/esik=0.156 gece
+12-21 05:28:48  hareket Sag skor=0.006/esik=0.158 gece
+12-21 05:28:50  hareket On skor=0.004/esik=0.152 gece
+12-21 05:28:51  hareket Arka skor=0.004/esik=0.151 gece
+12-21 05:28:53  hareket Sol skor=0.006/esik=0.156 gece
+12-21 05:28:55  hareket Sag skor=0.006/esik=0.158 gece
+12-21 05:28:56  hareket On skor=0.004/esik=0.152 gece
+12-21 05:28:58  hareket Arka skor=0.004/esik=0.151 gece
+12-21 05:29:00  hareket Sol skor=0.006/esik=0.156 gece
+12-21 05:29:01  hareket Sag skor=0.006/esik=0.158 gece
+12-21 05:29:03  hareket On skor=0.004/esik=0.151 gece
+12-21 05:29:05  hareket Arka skor=0.004/esik=0.151 gece
+12-21 05:29:07  hareket Sol skor=0.006/esik=0.156 gece
+12-21 05:29:09  hareket Sag skor=0.006/esik=0.158 gece
+12-21 05:29:10  hareket On skor=0.004/esik=0.151 gece
+12-21 05:29:12  hareket Arka skor=0.004/esik=0.151 gece
+12-21 05:29:14  hareket Sol skor=0.006/esik=0.156 gece
+12-21 05:29:16  hareket Sag skor=0.006/esik=0.158 gece
+12-21 05:29:16  [keep] gorevden kaldirildi pid=6009
+12-21 05:29:16  [keep] gorev sonrasi 5sn alarm=true
+12-21 05:29:17  hareket On skor=0.004/esik=0.152 gece
+12-21 05:29:17  [akis] stream kapandi kod=-1 backoff=5sn
+12-21 05:30:43  [surec] basladi pid=8792 uptime=23197sn
+12-21 05:30:43  [akis] thread yeniden baslatildi
+12-21 05:30:44  [keep] servis basladi pid=8792 uptime=23198sn wake=true wifiLock=true
+12-21 05:30:44  [park] servis baslatildi dash=false
+12-21 05:30:44  loop basladi
+12-21 05:30:44  aku durum: UNKNOWN
+12-21 05:30:44  tur: awake=true avmAcik=true mcu=1 (true)
+12-21 05:30:44  [watchdog] restart kaynak=job
+12-21 05:30:44  [watchdog] ekran=acik akis=canli hb=canli streamIdle=-1sn sonDurum=119sn
+12-21 05:30:44  kanal 1 addTexture=true
+12-21 05:30:45  [surec] basladi pid=9095 uptime=23200sn
+12-21 05:30:45  kanal 2 addTexture=true
+12-21 05:30:45  kanal 3 addTexture=true
+12-21 05:30:46  kanal 4 addTexture=true
+12-21 05:30:46  [watchdog] restart kaynak=boot:android.intent.action.BOOT_COMPLETED
+12-21 05:30:46  [watchdog] ekran=acik akis=canli hb=canli streamIdle=1sn sonDurum=1sn
+12-21 05:30:47  startPreview=true
+12-21 05:30:49  foto Arka=true 113KB
+12-21 05:30:49  foto Sol=true 130KB
+12-21 05:30:49  foto Sag=true 94KB
+12-21 05:30:50  foto On=true 111KB
+12-21 05:30:50  canli 111KB
+12-21 05:30:55  ntfy On: ok(200) {"id":"sdgQ5ExKfkrr","time":1797820251,"expires":1797863451,"event":"message","topic":"nobetci-brky-8k3v7q","title":"On hareket","message":"On | canli | 05:30:5
+12-21 05:30:55  hareket Sol skor=0.006/esik=0.155 gece
+12-21 05:30:57  hareket Sag skor=0.004/esik=0.182 gece
+12-21 05:30:58  hareket On skor=0.005/esik=0.148 gece
+12-21 05:31:00  hareket Arka skor=0.052/esik=0.145 gece
+12-21 05:31:02  hareket Sol skor=0.005/esik=0.154 gece
+12-21 05:31:04  hareket Sag skor=0.003/esik=0.182 gece
+12-21 05:31:05  hareket On skor=0.004/esik=0.148 gece
+12-21 05:31:07  hareket Arka skor=0.003/esik=0.145 gece
+12-21 05:31:09  hareket Sol skor=0.005/esik=0.155 gece
+12-21 05:31:11  hareket Sag skor=0.003/esik=0.182 gece
+12-21 05:31:13  hareket On skor=0.004/esik=0.148 gece
+12-21 05:31:15  hareket Arka skor=0.004/esik=0.145 gece
+12-21 05:31:15  [keep] gorevden kaldirildi pid=8792
+12-21 05:31:15  [keep] gorev sonrasi 5sn alarm=true
+12-21 05:31:15  [akis] stream kapandi kod=-1 backoff=5sn
+12-21 05:33:09  [surec] basladi pid=11077 uptime=23343sn
+12-21 05:33:10  [akis] thread yeniden baslatildi
+12-21 05:33:10  [keep] servis basladi pid=11077 uptime=23345sn wake=true wifiLock=true
+12-21 05:33:10  [park] servis baslatildi dash=false
+12-21 05:33:10  loop basladi
+12-21 05:33:10  aku durum: UNKNOWN
+12-21 05:33:10  tur: awake=true avmAcik=true mcu=1 (true)
+12-21 05:33:10  [watchdog] restart kaynak=job
+12-21 05:33:10  [watchdog] ekran=acik akis=canli hb=canli streamIdle=-1sn sonDurum=120sn
+12-21 05:33:11  kanal 1 addTexture=true
+12-21 05:33:11  [surec] basladi pid=11401 uptime=23346sn
+12-21 05:33:11  kanal 2 addTexture=true
+12-21 05:33:11  kanal 3 addTexture=true
+12-21 05:33:12  kanal 4 addTexture=true
+12-21 05:33:12  [watchdog] restart kaynak=boot:android.intent.action.BOOT_COMPLETED
+12-21 05:33:12  startPreview=true
+12-21 05:33:12  [watchdog] ekran=acik akis=canli hb=canli streamIdle=1sn sonDurum=0sn
+12-21 05:33:14  foto Arka=true 94KB
+12-21 05:33:15  foto Sol=true 82KB
+12-21 05:33:15  foto Sag=true 102KB
+12-21 05:33:15  foto On=true 113KB
+12-21 05:33:16  canli 113KB
+12-21 05:33:44  [paylas] dosya kaydet hal_discovery_20261221_053344.json -> Download/hal_discovery_20261221_053344.json (891 KB)
+12-21 05:33:57  ntfy On: hata: java.net.SocketTimeoutException: timeout
+12-21 05:33:57  hareket Sol skor=0.148/esik=0.154 gece
+12-21 05:33:59  hareket Sag skor=0.034/esik=0.164 gece
+12-21 05:34:00  hareket On skor=0.006/esik=0.156 gece
+12-21 05:34:02  hareket Arka skor=0.105/esik=0.130
+12-21 05:34:04  hareket Sol skor=0.005/esik=0.154 gece
+12-21 05:34:06  hareket Sag skor=0.003/esik=0.164 gece
+12-21 05:34:08  hareket On skor=0.004/esik=0.156 gece
+12-21 05:34:09  hareket Arka skor=0.004/esik=0.130
+12-21 05:34:11  boyutlar: Arka=14120KB Sol=14258KB Sag=14300KB On=14364KB
+12-21 05:34:11  segment bitti
+12-21 05:34:11  tur: awake=true avmAcik=true mcu=1 (true)
+12-21 05:34:11  kanal 1 addTexture=true
+12-21 05:34:12  kanal 2 addTexture=true
+12-21 05:34:13  kanal 3 addTexture=true
+12-21 05:34:13  kanal 4 addTexture=true
+12-21 05:34:13  startPreview=true
+12-21 05:34:15  foto Arka=true 106KB
+12-21 05:34:15  hareket Arka skor=0.004/esik=0.130
+12-21 05:34:16  foto Sol=true 122KB
+12-21 05:34:16  hareket Sol skor=0.005/esik=0.155 gece
+12-21 05:34:16  foto Sag=true 109KB
+12-21 05:34:16  hareket Sag skor=0.004/esik=0.164 gece
+12-21 05:34:16  foto On=true 114KB
+12-21 05:34:16  hareket On skor=0.004/esik=0.156 gece
+12-21 05:34:16  hareket Sol skor=0.004/esik=0.154 gece
+12-21 05:34:18  hareket Sag skor=0.003/esik=0.164 gece
+12-21 05:34:20  hareket On skor=0.004/esik=0.156 gece
+12-21 05:34:22  hareket Arka skor=0.004/esik=0.130
+12-21 05:34:24  hareket Sol skor=0.004/esik=0.155 gece

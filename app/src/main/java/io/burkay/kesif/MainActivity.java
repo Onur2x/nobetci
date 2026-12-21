@@ -954,7 +954,7 @@ public class MainActivity extends Activity {
         colAyar.addView(alarmBtn, block(0, 0, 0, 6));
         korumaBtn = Ui.button(this, "", 11f);
         colAyar.addView(korumaBtn, block(0, 0, 0, 6));
-        Button adbBtn = Ui.button(this, "ADB yardimci", 12f);
+        Button adbBtn = Ui.button(this, "ADB bagla + kur (tek tus)", 11.5f);
         colAyar.addView(adbBtn, block(0, 0, 0, 6));
         Button updateBtn = Ui.button(this, "Guncelle", 12f);
         colAyar.addView(updateBtn, block(0, 0, 0, 6));
@@ -1053,7 +1053,7 @@ public class MainActivity extends Activity {
         diskBtn.setOnClickListener(v -> diskTest());
         zoneBtn.setOnClickListener(v -> showZoneEditor());
         updateBtn.setOnClickListener(v -> doUpdate());
-        adbBtn.setOnClickListener(v -> adbMenu());
+        adbBtn.setOnClickListener(v -> adbOneTap());
         korumaBtn.setOnClickListener(v -> {
             boolean ok = Protection.enable(this);
             updateKorumaBtn();
@@ -1399,7 +1399,20 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> statusBar.setText(s));
     }
 
-    /** ADB dugmesi: ne yapmak istedigini sorar (tek tusla sessizce beklemek yerine). */
+    /**
+     * Tek tus: ADB'yi arar, araç ekraninda sistemin "USB hata ayiklama anahtarina
+     * izin ver" penceresini acar, onaydan sonra erisilebilirlik + pil muafiyeti +
+     * sarjda uyanik tutma ayarlarini yazar ve ADB yardimciyi baslatir.
+     * Ekstra onay penceresi gostermez; tek gerekli dokunus araç ekranindaki
+     * "Her zaman izin ver" + Onayla'dir.
+     */
+    private void adbOneTap() {
+        Toast.makeText(this, "Araç ekraninda 'Her zaman izin ver' + Onayla'ya basin", Toast.LENGTH_LONG).show();
+        runAdb("ADB araniyor; araç ekranindaki izin penceresini onaylayin...", "ADB kurulum",
+                () -> AdbHelper.setup(this));
+    }
+
+    /** ADB dugmesi (uzun basma): ne yapmak istedigini sorar. */
     private void adbMenu() {
         final boolean helperOn = prefs.getBoolean("adb_helper", false);
         final java.util.List<String> list = new java.util.ArrayList<>();
@@ -1419,19 +1432,7 @@ public class MainActivity extends Activity {
                 .setItems(items, (d, w) -> {
                     String choice = items[w];
                     if (choice.startsWith("Baglan")) {
-                        new AlertDialog.Builder(this)
-                                .setTitle("ADB onayi")
-                                .setMessage("Simdi arac ekraninda 'USB hata ayiklama anahtarina izin ver' "
-                                        + "penceresi cikacak.\n\n"
-                                        + "'Her zaman izin ver' kutusunu isaretleyip Onayla/Allow'a basin. "
-                                        + "Pencere 2 dakikaya kadar acik kalir; bu surede uygulamadan cikmayin.\n\n"
-                                        + "Pencere hic cikmazsa once 'ADB ayarlarini ac (TestTools)' menusunden "
-                                        + "Wireless adb debug switch'i acin.")
-                                .setPositiveButton("Devam et", (dd, ww) -> runAdb(
-                                        "ADB araniyor; ekrandaki onayi bekleyin...", "ADB kurulum",
-                                        () -> AdbHelper.setup(this)))
-                                .setNegativeButton("Vazgec", null)
-                                .show();
+                        adbOneTap();
                     } else if (choice.startsWith("Tum adresleri")) {
                         runAdb("Adresler test ediliyor...", "ADB adres testi",
                                 () -> AdbHelper.probeTable(this));

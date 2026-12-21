@@ -399,6 +399,12 @@ public final class AdbHelper {
             }
             cl.shell("settings put secure accessibility_enabled 1", T);
             cl.shell("dumpsys deviceidle whitelist +" + PKG, T);
+            // Yoldas yardimcisinin "CPU ve Wi-Fi destegi"nin ADB karsiligi:
+            // uygulamanin arka planda calismasina izin ver, Wi-Fi uykusunu kapat.
+            cl.shell("cmd appops set " + PKG + " RUN_IN_BACKGROUND allow", T);
+            cl.shell("cmd appops set " + PKG + " RUN_ANY_IN_BACKGROUND allow", T);
+            cl.shell("settings put global wifi_sleep_policy 3", T);
+            cl.shell("svc wifi enable", T);
             String list = cl.shellLine("settings get secure enabled_accessibility_services", T);
             return list != null && list.contains(KeepAccessibility.class.getName());
         } catch (Throwable ignored) {
@@ -482,10 +488,28 @@ public final class AdbHelper {
         return mainRunning(conn(c));
     }
 
-    /** Uygulamayi baslatir. */
+    /**
+     * Ekran/arac uykudaysa ADB shell uzerinden uyandirmayi dener (Yoldas'in
+     * "arac internetsiz kalinca uyandirma" davranisinin karsiligi). Ekran
+     * zaten aciksa dokunmaz; sonucu true/false dondurur.
+     */
+    public static boolean wakeVehicle(AdbClient cl) {
+        if (cl == null) return false;
+        try {
+            String w = cl.shellLine("dumpsys power | grep -m1 'mWakefulness='", T);
+            if (w != null && w.contains("Awake")) return false;
+            cl.shell("input keyevent KEYCODE_WAKEUP", T);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /** Uygulamayi baslatir; gerekirse once ekrani uyandirir. */
     public static boolean startApp(Context c) {
         AdbClient cl = conn(c);
         if (cl == null) return false;
+        wakeVehicle(cl);
         cl.shell("am start -n " + PKG + "/.MainActivity", T);
         return true;
     }

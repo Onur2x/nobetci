@@ -1419,8 +1419,19 @@ public class MainActivity extends Activity {
                 .setItems(items, (d, w) -> {
                     String choice = items[w];
                     if (choice.startsWith("Baglan")) {
-                        runAdb("ADB araniyor...", "ADB kurulum",
-                                () -> AdbHelper.setup(this));
+                        new AlertDialog.Builder(this)
+                                .setTitle("ADB onayi")
+                                .setMessage("Simdi arac ekraninda 'USB hata ayiklama anahtarina izin ver' "
+                                        + "penceresi cikacak.\n\n"
+                                        + "'Her zaman izin ver' kutusunu isaretleyip Onayla/Allow'a basin. "
+                                        + "Pencere 2 dakikaya kadar acik kalir; bu surede uygulamadan cikmayin.\n\n"
+                                        + "Pencere hic cikmazsa once 'ADB ayarlarini ac (TestTools)' menusunden "
+                                        + "Wireless adb debug switch'i acin.")
+                                .setPositiveButton("Devam et", (dd, ww) -> runAdb(
+                                        "ADB araniyor; ekrandaki onayi bekleyin...", "ADB kurulum",
+                                        () -> AdbHelper.setup(this)))
+                                .setNegativeButton("Vazgec", null)
+                                .show();
                     } else if (choice.startsWith("Tum adresleri")) {
                         runAdb("Adresler test ediliyor...", "ADB adres testi",
                                 () -> AdbHelper.probeTable(this));

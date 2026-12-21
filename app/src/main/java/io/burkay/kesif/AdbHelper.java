@@ -548,6 +548,7 @@ public final class AdbHelper {
         setHold(c, false);
         AdbClient cl = conn(c);
         if (cl == null) {
+            Trace.log(c, "adb", "kurulum basarisiz: " + lastAdbStatus);
             StringBuilder sb = new StringBuilder("ADB YOK: ");
             sb.append(lastAdbStatus).append('\n');
             if (!DeviceInfo.adbPortOpen()) {
@@ -562,9 +563,14 @@ public final class AdbHelper {
         cl.shell("dumpsys deviceidle whitelist +" + PKG, T);
         startWatcher(c);
         String ver = cl.shellLine("getprop ro.build.version.sdk", T);
+        String stay = cl.shellLine("settings get global stay_on_while_plugged_in", T);
+        Trace.log(c, "adb", "bagli " + cl.host() + ":" + cl.port()
+                + " erisilebilirlik=" + (acc ? "ACIK" : "kapali")
+                + " stay_on=" + (stay == null ? "?" : stay.trim()));
         return "ADB BAGLI " + cl.host() + ":" + cl.port()
                 + " sdk=" + (ver == null ? "?" : ver)
                 + " erisilebilirlik=" + (acc ? "ACIK" : "kapali")
+                + " stay_on=" + (stay == null ? "?" : stay.trim())
                 + " izleyici=ACIK";
     }
 

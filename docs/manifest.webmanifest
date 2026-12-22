@@ -1,12 +1,46 @@
 {
-  "name": "Burkay Nobetci",
-  "short_name": "Nobetci",
+  "id": "./index.html",
+  "name": "Burkay Nöbetçi",
+  "short_name": "Nöbetçi",
+  "description": "BYD Seal U DM-i araç güvenlik sistemi: park nöbeti, hareket bildirimi, canlı kamera ve uzaktan komut.",
+  "lang": "tr",
+  "dir": "ltr",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
   "background_color": "#0b1220",
-  "theme_color": "#0b1220",
+  "theme_color": "#070c14",
+  "categories": ["security", "utilities"],
+  "prefer_related_applications": false,
   "icons": [
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Nöbet",
+      "short_name": "Nöbet",
+      "description": "Canlı durum ve kamera ızgarası",
+      "url": "./index.html?tab=nobet",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Park",
+      "short_name": "Park",
+      "description": "Park nöbeti ve kayıt ayarları",
+      "url": "./index.html?tab=park",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Ayarlar",
+      "short_name": "Ayarlar",
+      "description": "Tema, PIN, komut anahtarı",
+      "url": "./index.html?tab=ayar",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
   ]
 }

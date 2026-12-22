@@ -501,6 +501,10 @@
       <button id="diagBtn" class="btn-soft">Tanı / Log</button>
     </div>
     <div class="btnrow">
+      <button id="halBtn" class="btn-soft">HAL raporunu al (telefondan indir)</button>
+    </div>
+    <div class="hint" id="halHint">Araçtaki uygulamaya salt-okunur HAL keşfi yaptırır; özet ve tam JSON raporu telefona dosya olarak düşer.</div>
+    <div class="btnrow">
       <select id="clearWhat">
         <option value="all">Her şey (log+resim+video)</option>
         <option value="img">Sadece resimler</option>
@@ -1351,6 +1355,21 @@ $('#diagBtn').onclick = async () => {
   }
 };
 
+$('#halBtn').onclick = async () => {
+  const btn = $('#halBtn');
+  const h = $('#halHint');
+  btn.disabled = true;
+  try{
+    await sendCmd({cmd:'hal'});
+    if(h) h.textContent = 'HAL keşfi istendi; araç uyanıksa birkaç saniye içinde özet ve "Ek: hal_discovery.json" dosyası gelir.';
+    try{ localStorage.setItem('pwa_hal_wait', String(Date.now())); }catch(e){}
+  }catch(err){
+    if(h) h.textContent = 'Gönderilemedi: ' + err.message;
+  }finally{
+    setTimeout(() => { btn.disabled = false; }, 5000);
+  }
+};
+
 let diagWaitUntil = 0;
 
 function handleAck(o){
@@ -1438,6 +1457,10 @@ function addItem(o){
     const box = $('#diagBox');
     if(box){ box.style.display='block'; box.textContent = '[' + o.title + '] ' + o.message; }
     diagWaitUntil = 0;
+    if(o.title === 'HAL'){
+      const hh = $('#halHint');
+      if(hh) hh.textContent = 'HAL raporu geldi. Tam JSON dosyası: Akış/Kayıtlar listesindeki “Ek: hal_discovery.json (HAL RAPORU)” kartı.';
+    }
   }
   allItems.sort((a,b)=> (b.time||0)-(a.time||0));
   if(allItems.length > 400) allItems = allItems.slice(0, 400);

@@ -409,6 +409,18 @@ public final class ControlLoop {
                     Ntfy.sendRaw(server(hc), topic(hc), "HAL", res);
                 } catch (Throwable ignored) {
                 }
+                // Tam JSON raporunu da telefon PWA'sina ek olarak gonder: mobil
+                // uygulamada "Ek: hal_discovery.json" baglantisindan indirilir.
+                try {
+                    java.io.File hf = new java.io.File(AndroidHal.reportDir(hc), "hal_discovery.json");
+                    if (hf.isFile()) {
+                        String fr = new Ntfy(server(hc), topic(hc)).sendFile(hf,
+                                "HAL RAPORU", "BYD HAL kesfi (salt okunur) tam JSON", 3,
+                                "application/json");
+                        Trace.log(hc, "hal", "rapor eki: " + (fr == null ? "?" : fr));
+                    }
+                } catch (Throwable ignored) {
+                }
                 finishAsync(hc, "hal", cid, okRes, whyH);
                 sendStatus();
             }).start();

@@ -560,7 +560,13 @@
   </section>
   <section class="pcard">
     <div class="phead">Komut Güvenliği</div>
-    <div class="hint">Araç uygulamasındaki “komut anahtarı” ile aynı anahtarı girersen komutlar HMAC-SHA256 ile imzalanır; imzasız, eski veya tekrar eden komutlar araçta reddedilir. Boş bırakılırsa imza kullanılmaz.</div>
+    <div class="hint">Komutlar HMAC-SHA256 ile imzalanır; anahtar yoksa veya zayıfsa komut gönderilmez. İmzasız, eski veya tekrar eden komutlar araçta reddedilir.</div>
+    <div class="hint"><b>En kolay yol:</b> araç uygulamasında Ayarlar → “Telefonla eşleştir (kısa kod)” düğmesine basın. Ekrandaki 8 haneli kodu aşağıya yazıp “Kodu al”a dokunun; anahtar şifreli olarak gelir ve otomatik kaydedilir. 32 karakterlik anahtarı elle yazmanız gerekmez.</div>
+    <div class="btnrow">
+      <input id="pairCode" class="inp" type="text" inputmode="text" autocapitalize="characters" autocomplete="off" maxlength="12" placeholder="Eşleştirme kodu (8 hane)" />
+      <button id="pairBtn" class="btn-accent">Kodu al</button>
+    </div>
+    <div class="hint" id="pairState"></div>
     <div class="btnrow">
       <input id="cmdKey" class="inp" type="password" autocomplete="off" placeholder="Komut anahtarı" />
       <button id="cmdKeySave" class="btn-soft">Kaydet</button>
@@ -1127,6 +1133,80 @@ async function signCmd(obj){
   return o;
 }
 
+/* ---- telefonla eslestirme (kisa kod + ntfy) ---- */
+// Arac uygulamasi komut anahtarini 8 karakterlik tek kullanimlik kodla
+// PBKDF2-HMAC-SHA256 + AES-256-GCM kullanarak sifreler ve ntfy konusuna
+// "ESLESTIRME" basligiyla koyar. Asagidaki kod ayni tuz/IV/AAD ile cozer;
+// anahtar ntfy uzerinde duz metin olarak gorunmez. Imza zorunlulugu degismez.
+const PAIR_ITER = 120000;
+const PAIR_AAD = 'nobetci-pair-v1';
+const PAIR_MAX_AGE = 900;
+const pairInbox = [];
+function pairNorm(s){
+  return String(s || '').toUpperCase().replace(/[^0-9A-Z]/g, '')
+    .replace(/O/g, '0').replace(/[IL]/g, '1').replace(/U/g, 'V');
+}
+function pairRemember(o){
+  if(!o || o.title !== 'ESLESTIRME' || !o.message) return;
+  if(pairInbox.some(x => x.id === o.id)) return;
+  pairInbox.push({id:o.id, msg:String(o.message), time:Number(o.time) || 0});
+  if(pairInbox.length > 10) pairInbox.shift();
+}
+function pairB64(s){
+  const bin = atob(String(s || ''));
+  const out = new Uint8Array(bin.length);
+  for(let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+async function pairDecrypt(code, blob){
+  const c = pairNorm(code);
+  if(c.length !== 8) throw new Error('Kod 8 hane olmalı.');
+  const p = String(blob || '').trim().split('.');
+  if(p.length !== 4 || p[0] !== 'P1') throw new Error('Eşleştirme mesajı bozuk.');
+  if(!(window.crypto && crypto.subtle)) throw new Error('Eşleştirme için https gerekli.');
+  const salt = pairB64(p[1]), iv = pairB64(p[2]), ct = pairB64(p[3]);
+  if(salt.length !== 16 || iv.length !== 12) throw new Error('Eşleştirme mesajı bozuk.');
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(c), 'PBKDF2', false, ['deriveKey']);
+  const aes = await crypto.subtle.deriveKey(
+    {name:'PBKDF2', salt, iterations:PAIR_ITER, hash:'SHA-256'},
+    base, {name:'AES-GCM', length:256}, false, ['decrypt']);
+  let pt;
+  try{
+    pt = await crypto.subtle.decrypt(
+      {name:'AES-GCM', iv, additionalData:new TextEncoder().encode(PAIR_AAD)}, aes, ct);
+  }catch(e){
+    throw new Error('Kod yanlış veya mesaj bu koda ait değil.');
+  }
+  let o; try{ o = JSON.parse(new TextDecoder().decode(pt)); }catch(e){ throw new Error('Eşleştirme içeriği okunamadı.'); }
+  if(!o || o.v !== 1) throw new Error('Eşleştirme sürümü desteklenmiyor.');
+  if(typeof o.k !== 'string' || o.k.trim().length < CMD_KEY_MIN) throw new Error('Gelen komut anahtarı geçersiz.');
+  const age = Math.abs(Math.floor(Date.now() / 1000) - Number(o.ts || 0));
+  if(!(age <= PAIR_MAX_AGE)) throw new Error('Eşleştirme kodunun süresi dolmuş; araçtan yeni kod al.');
+  if(o.tp && o.tp !== topic()) throw new Error('Bu kod başka bir araca ait (konu uyuşmuyor); doğru aracı seçin.');
+  return o;
+}
+async function pairMessages(){
+  const map = {};
+  pairInbox.forEach(x => { map[x.id] = x; });
+  try{
+    const r = await fetch(server() + '/' + topic() + '/json?poll=1&since=15m', {cache:'no-store'});
+    if(r.ok){
+      const txt = await r.text();
+      txt.split('\n').forEach(line => {
+        line = line.trim(); if(!line) return;
+        try{
+          const o = JSON.parse(line);
+          if(o && o.event === 'message' && o.title === 'ESLESTIRME' && o.message){
+            const id = o.id || ('m' + (o.time || ''));
+            map[id] = {id, msg:String(o.message), time:Number(o.time) || 0};
+          }
+        }catch(e){}
+      });
+    }
+  }catch(e){}
+  return Object.values(map).sort((a, b) => b.time - a.time).map(x => x.msg);
+}
+
 /* ---- komut kuyrugu (cevrimdisi) ---- */
 function cmdQueue(){
   try{ const q = JSON.parse(localStorage.getItem('pwa_queue') || '[]'); return Array.isArray(q) ? q : []; }catch(e){ return []; }
@@ -1434,6 +1514,8 @@ function addItem(o){
   if(!o || o.event !== 'message' || !o.id) return;
   if(allItems.some(x => x.id === o.id)) return;
   if(o.title === 'ACK'){ handleAck(o); return; }
+  // Eslestirme mesaji akisa/bildirimlere dusmez; yalnizca anahtar aktarimi icin saklanir.
+  if(o.title === 'ESLESTIRME'){ pairRemember(o); return; }
   allItems.push(o);
   if(o.title === 'BYD' && o.message){
     const msg = String(o.message);
@@ -1926,7 +2008,7 @@ function cmdKeyStateText(){
   if(k && !k.value) k.placeholder = cmdKey() ? 'Yeni anahtar (değiştirmek için)' : 'Komut anahtarı';
   if(el) el.textContent = cmdKey()
     ? 'Komut imzası açık — araçta da aynı anahtar yazılı olmalı (en az ' + CMD_KEY_MIN + ' karakter).'
-    : 'Komut anahtarı yok — araç imzasız komutları reddeder. Ayarlar > araç uygulamasındaki "Yeni anahtar üret" ile anahtar oluşturup buraya girin.';
+    : 'Komut anahtarı yok — imzasız komutları araç reddeder. Araç uygulamasında Ayarlar > “Telefonla eşleştir (kısa kod)” ile gelen 8 haneli kodu yukarıdaki alana girip “Kodu al”a basın; ya da anahtarı iki tarafa elle yazın.';
 }
 $('#cmdKeySave').onclick = () => {
   VIB();
@@ -1935,7 +2017,47 @@ $('#cmdKeySave').onclick = () => {
   try{ localStorage.setItem('pwa_cmdkey', v); }catch(e){}
   $('#cmdKey').value = '';
   cmdKeyStateText();
-  $('#recHint').textContent = 'Komut anahtarı kaydedildi. Araç uygulamasındaki “komut anahtarı” alanına da aynı değeri girip Kaydet’e bas.';
+  $('#recHint').textContent = 'Komut anahtarı kaydedildi. Araçtaki uygulamada da aynı anahtar yazılı olmalı (ya da araçtaki “Telefonla eşleştir” kodunu kullanın).';
+};
+$('#pairBtn').onclick = async () => {
+  VIB();
+  const st = $('#pairState');
+  const btn = $('#pairBtn');
+  const code = pairNorm(($('#pairCode') && $('#pairCode').value) || '');
+  if(code.length !== 8){
+    st.style.color = 'var(--danger)';
+    st.textContent = 'Araçtaki 8 haneli eşleştirme kodunu yazın (örn. ABCD-EFGH).';
+    return;
+  }
+  st.style.color = '';
+  st.textContent = 'Araçtan eşleştirme mesajı aranıyor…';
+  btn.disabled = true;
+  try{
+    const msgs = await pairMessages();
+    if(!msgs.length){
+      st.style.color = 'var(--danger)';
+      st.textContent = 'Araçtan eşleştirme mesajı gelmedi. Araçta “Telefonla eşleştir”e basıp “Gönderildi” yazdığını, aracın interneti olduğunu ve PWA ile aynı ntfy konusunu kullandığını kontrol edin.';
+      return;
+    }
+    let ok = null, lastErr = null;
+    for(const m of msgs){
+      try{ ok = await pairDecrypt(code, m); break; }catch(e){ lastErr = e; }
+    }
+    if(!ok){
+      st.style.color = 'var(--danger)';
+      st.textContent = (lastErr && lastErr.message) || 'Kod yanlış.';
+      return;
+    }
+    try{ localStorage.setItem('pwa_cmdkey', ok.k.trim()); }catch(e){}
+    $('#pairCode').value = '';
+    if($('#cmdKey')) $('#cmdKey').value = '';
+    cmdKeyStateText();
+    st.style.color = 'var(--accent)';
+    st.textContent = 'Eşleştirme başarılı: komut anahtarı telefona kaydedildi. Araç aynı anahtarı kullanıyor; artık komutlar imzalı gider.';
+    $('#recHint').textContent = 'Araçla eşleştirildi; komut anahtarı kaydedildi.';
+  } finally {
+    btn.disabled = false;
+  }
 };
 $('#cmdKeyClear').onclick = () => {
   VIB();

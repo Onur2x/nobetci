@@ -915,8 +915,11 @@ public class MainActivity extends Activity {
             cmdKeyEdit.setInputType(InputType.TYPE_CLASS_TEXT);
             cmdKeyEdit.setText(g);
             cmdKeyEdit.setSelection(g.length());
-            setStatus("Yeni anahtar uretildi. Kaydet'e bas; ayni anahtari telefonda Ayarlar > Komut Guvenligi bolumune gir.");
+            setStatus("Yeni anahtar uretildi. Telefona aktarmak icin 'Telefonla eslestir (kisa kod)' dugmesine bas.");
         });
+        Button pairBtn = Ui.button(this, "Telefonla eslestir (kisa kod)", 11f);
+        colAyar.addView(pairBtn, block(0, 0, 0, 6));
+        pairBtn.setOnClickListener(v -> pairPhone());
         Button saveBtn = Ui.button(this, "Kaydet", 12f);
         colAyar.addView(saveBtn, block(0, 0, 0, 8));
 
@@ -1542,6 +1545,76 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Kapat", null)
                 .setNegativeButton("Kopyala", (d, w) -> copyToClipboard(text, "Metin panoya kopyalandi (" + text.length() + " karakter)"));
         b.show();
+    }
+
+    /**
+     * Telefonla eslestirme: komut anahtarini 8 karakterlik tek kullanimlik
+     * kodla sifreleyip ntfy konusuna "ESLESTIRME" olarak gonderir. Telefondaki
+     * PWA ayni kodu girip anahtari cozer; 32 karakterlik anahtar telefona elle
+     * yazilmaz. Imza zorunlulugu degismez; yalnizca anahtarin tasinmasi kolaylasir.
+     */
+    private void pairPhone() {
+        String k = cmdKeyEdit.getText().toString().trim();
+        if (k.isEmpty() || CmdAuth.weak(k)) {
+            k = CmdAuth.generateKey();
+            cmdKeyEdit.setInputType(InputType.TYPE_CLASS_TEXT);
+            cmdKeyEdit.setText(k);
+        }
+        // Anahtar zaten kayitliysa nonce defterini bosuna sifirlama.
+        if (!k.equals(CmdAuth.key(this))) {
+            String err = CmdAuth.setKey(this, k);
+            if (err != null) {
+                setStatus("Komut anahtari: " + err);
+                return;
+            }
+        }
+        final String key = k;
+        final String code = Pairing.generateCode();
+        final String pretty = code.substring(0, 4) + "-" + code.substring(4);
+        final String srv = Ntfy.fromPrefs(prefs);
+        String t = prefs.getString("ntfy_topic", "");
+        final String tp = t.isEmpty() ? Ntfy.DEFAULT_TOPIC : t;
+        final String info = "Telefondaki Nobetci PWA'da Ayarlar > Komut Guvenligi > "
+                + "Eslestirme kodu alanina bu 8 haneyi yazip 'Kodu al'a bas.\n\n"
+                + "Kod 15 dakika gecerli ve tek kullanimliktir; her denemede yeni kod uretilir. "
+                + "Anahtar ntfy'ye sifreli gider.\n\nDurum: ";
+        final TextView tv = new TextView(this);
+        tv.setTextIsSelectable(true);
+        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tv.setTextSize(13f);
+        int pad = Ui.dp(this, 16);
+        tv.setPadding(pad, pad, pad, pad);
+        tv.setText("Eslestirme kodu:\n\n    " + pretty + "\n\n" + info + "Telefona gonderiliyor...");
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("Telefonla eslestir")
+                .setView(tv)
+                .setPositiveButton("Kapat", null)
+                .setNegativeButton("Kopyala", (d, w) ->
+                        copyToClipboard(pretty, "Eslestirme kodu kopyalandi"))
+                .create();
+        dlg.show();
+        Trace.log(this, "eslestirme", "kod uretildi (konu=" + tp + ")");
+        new Thread(() -> {
+            String res;
+            try {
+                String blob = Pairing.encode(code, key, tp, System.currentTimeMillis() / 1000);
+                res = Ntfy.sendRaw(srv, tp, Pairing.TITLE, blob);
+                Trace.log(this, "eslestirme", "ntfy sonucu: " + res);
+            } catch (Throwable e) {
+                res = "hata: " + e.getClass().getSimpleName();
+                Trace.log(this, "eslestirme", "gonderilemedi: " + res);
+            }
+            final String r = res == null ? "hata: bos yanit" : res;
+            final boolean ok = r.startsWith("ok");
+            final String durum = ok
+                    ? "Gonderildi (" + r + "). Telefonda kodu gir."
+                    : "Gonderilemedi: " + r
+                      + " — ntfy sunucu/konu ayarini ve aracin internetini kontrol et.";
+            runOnUiThread(() -> {
+                tv.setText("Eslestirme kodu:\n\n    " + pretty + "\n\n" + info + durum);
+                if (ok) setStatus("Eslestirme kodu telefona gonderildi.");
+            });
+        }, "pair-send").start();
     }
 
     private void copyToClipboard(String text, String toast) {

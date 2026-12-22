@@ -5,8 +5,6 @@ import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
-import android.net.wifi.WifiInfo;
-import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.PowerManager;
 
@@ -37,8 +35,7 @@ public final class Status {
             o.put("recCam", AppState.recCam);
             o.put("started", Cam.avm().isOpen());
             o.put("cams", AppState.liveCams);
-            o.put("wifi", wifiRssi(c));
-            o.put("wifiOn", wifiConnected(c));
+            // Arac kendi LTE internetini kullanir; WiFi alanlari gonderilmez.
             o.put("net", netOnline(c));
             File base = Store.chooseBase(c);
             o.put("used", Store.sizeOf(new File(base, "park")) + Store.sizeOf(new File(base, "video")) + Store.sizeOf(new File(base, "foto")) + Store.sizeOf(new File(base, "sur")));
@@ -81,7 +78,6 @@ public final class Status {
             // --- teshis: arac kapaninca neden susuldugunu telefonda gormek icin ---
             o.put("scr", pm != null && pm.isInteractive());
             o.put("batt", pm != null && pm.isIgnoringBatteryOptimizations(c.getPackageName()));
-            o.put("wifiLock", KeepAliveService.wifiLockHeld());
             o.put("adbHelper", pr.getBoolean("adb_helper", false));
             o.put("acc", Protection.isEnabled(c));
             o.put("sdk", Build.VERSION.SDK_INT);
@@ -126,7 +122,6 @@ public final class Status {
                 .append(" yer=").append(Store.describe(c)).append('\n');
         sb.append("ekran=").append(pm != null && pm.isInteractive() ? "ACIK" : "kapali")
                 .append(" pilMuaf=").append(pm != null && pm.isIgnoringBatteryOptimizations(c.getPackageName()) ? "EVET" : "HAYIR")
-                .append(" wifiLock=").append(KeepAliveService.wifiLockHeld() ? "ACIK" : "kapali")
                 .append(" adbYardimci=").append(pr.getBoolean("adb_helper", false) ? "ACIK" : "kapali")
                 .append(" sdk=").append(Build.VERSION.SDK_INT).append('\n');
         sb.append("akis=").append(ControlLoop.streamAlive() ? "canli" : "YOK")
@@ -192,28 +187,6 @@ public final class Status {
             return new String(b, "UTF-8");
         } catch (Throwable t) {
             return "log okunamadi: " + t;
-        }
-    }
-
-    private static int wifiRssi(Context c) {
-        try {
-            WifiManager wm = (WifiManager) c.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-            if (wm == null) return -127;
-            WifiInfo wi = wm.getConnectionInfo();
-            return wi == null ? -127 : wi.getRssi();
-        } catch (Throwable t) {
-            return -127;
-        }
-    }
-
-    private static boolean wifiConnected(Context c) {
-        try {
-            WifiManager wm = (WifiManager) c.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-            if (wm == null) return false;
-            WifiInfo wi = wm.getConnectionInfo();
-            return wi != null && wi.getNetworkId() != -1;
-        } catch (Throwable t) {
-            return false;
         }
     }
 

@@ -17,8 +17,6 @@ import android.graphics.SurfaceTexture;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
-import android.net.wifi.WifiInfo;
-import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -647,28 +645,6 @@ public class MainActivity extends Activity {
         return n;
     }
 
-    private int wifiRssi() {
-        try {
-            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-            if (wm == null) return -127;
-            WifiInfo wi = wm.getConnectionInfo();
-            return wi == null ? -127 : wi.getRssi();
-        } catch (Throwable t) {
-            return -127;
-        }
-    }
-
-    private boolean wifiConnected() {
-        try {
-            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-            if (wm == null) return false;
-            WifiInfo wi = wm.getConnectionInfo();
-            return wi != null && wi.getNetworkId() != -1;
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
     private boolean netOnline() {
         try {
             ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
@@ -959,6 +935,10 @@ public class MainActivity extends Activity {
         colAyar.addView(korumaBtn, block(0, 0, 0, 6));
         Button adbBtn = Ui.button(this, "ADB bagla + kur (tek tus)", 11.5f);
         colAyar.addView(adbBtn, block(0, 0, 0, 6));
+        Button sleepBtn = Ui.button(this, "Uyku tanisi (tek tus, ADB)", 11.5f);
+        colAyar.addView(sleepBtn, block(0, 0, 0, 6));
+        Button autostartBtn = Ui.button(this, "BYD Auto-start ekrani (OFF olmali)", 11.5f);
+        colAyar.addView(autostartBtn, block(0, 0, 0, 6));
         Button updateBtn = Ui.button(this, "Guncelle", 12f);
         colAyar.addView(updateBtn, block(0, 0, 0, 6));
         View fillerA = new View(this);
@@ -1057,6 +1037,13 @@ public class MainActivity extends Activity {
         zoneBtn.setOnClickListener(v -> showZoneEditor());
         updateBtn.setOnClickListener(v -> doUpdate());
         adbBtn.setOnClickListener(v -> adbOneTap());
+        sleepBtn.setOnClickListener(v -> runAdb("Uyku tanisi toplaniyor (ADB)...", "Uyku tanisi",
+                () -> AdbHelper.sleepDiag(this)));
+        autostartBtn.setOnClickListener(v -> {
+            String r = BydDevTools.openAutoStart(this);
+            setStatus(r.replace('\n', ' '));
+            showText("BYD Auto-start", r);
+        });
         korumaBtn.setOnClickListener(v -> {
             boolean ok = Protection.enable(this);
             updateKorumaBtn();
@@ -1424,6 +1411,8 @@ public class MainActivity extends Activity {
         list.add("ADB ayarlarini ac (TestTools)");
         list.add("Cihaz bilgisi (IMEI / ulke kodu)");
         list.add("ADB tani (bagliyken)");
+        list.add("Uyku tanisi (bagliyken)");
+        list.add("BYD Auto-start ekrani (OFF olmali)");
         list.add("BYD HAL kesfi (salt okunur)");
         final java.io.File halFile = new java.io.File(AndroidHal.reportDir(this), "hal_discovery.json");
         if (halFile.isFile()) list.add("HAL raporunu log olarak telefona gonder");
@@ -1446,6 +1435,13 @@ public class MainActivity extends Activity {
                         showText("Cihaz bilgisi", DeviceInfo.summary(this));
                     } else if (choice.startsWith("ADB tani")) {
                         runAdb("ADB tani...", "ADB tani", () -> AdbHelper.diag(this));
+                    } else if (choice.startsWith("Uyku tanisi")) {
+                        runAdb("Uyku tanisi toplaniyor (ADB)...", "Uyku tanisi",
+                                () -> AdbHelper.sleepDiag(this));
+                    } else if (choice.startsWith("BYD Auto-start")) {
+                        String r = BydDevTools.openAutoStart(this);
+                        setStatus(r.replace('\n', ' '));
+                        showText("BYD Auto-start", r);
                     } else if (choice.startsWith("BYD HAL")) {
                         runAdb("BYD HAL kesfi (salt okunur)...", "BYD HAL kesfi",
                                 () -> AndroidHal.runAndSave(this), halFile);

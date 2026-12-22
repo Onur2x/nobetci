@@ -79,6 +79,52 @@ public final class BydDevTools {
         return "Hicbir ayar ekrani acilamadi:\n" + log;
     }
 
+    /** BYD otomatik baslatma yonetimi paketi (engelleme listesi, anahtarlar ters). */
+    public static final String AUTOSTART_PKG = "com.byd.appstartmanagement";
+
+    /**
+     * BYD Auto-start Management ekranini acar. Bu ekran bir ENGELLEME listesidir:
+     * satir ON = arka planda baslatma ENGELLI, OFF = izinli. Liste APK dizinine
+     * gore tutulur; her guncellemeden sonra tekrar kontrol edilmelidir.
+     */
+    public static String openAutoStart(Context c) {
+        String uyari = "BYD Auto-start Management:\n"
+                + "Nobetci satiri OFF olmali (ON = engelli, OFF = izinli).\n"
+                + "Guncellemeden sonra liste sifirlanabilecegi icin tekrar bak.\n\n";
+        try {
+            Intent i = c.getPackageManager().getLaunchIntentForPackage(AUTOSTART_PKG);
+            if (i != null) {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                c.startActivity(i);
+                return uyari + "Auto-start ekrani acildi.";
+            }
+        } catch (Throwable e) {
+            // Asagidaki yedeklere dus.
+        }
+        // Yedek 1: ADB shell ile monkey (paket kuruluysa launcher aktivitesini acar).
+        try {
+            AdbClient cl = AdbHelper.conn(c);
+            if (cl != null) {
+                String out = cl.shell("monkey -p " + AUTOSTART_PKG + " -c android.intent.category.LAUNCHER 1", 6000);
+                if (out != null && !out.contains("No activities found")) {
+                    return uyari + "Auto-start ekrani ADB ile acildi.";
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        // Yedek 2: uygulama ayarlari (izinler / pil).
+        try {
+            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            i.setData(Uri.parse("package:" + c.getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+            return uyari + "Auto-start ekrani bulunamadi; uygulama ayarlari acildi. "
+                    + "Ayarlar > Uygulamalar > Auto-start Management'a elle bak.";
+        } catch (Throwable ignored) {
+        }
+        return uyari + "Hicbir ekran acilamadi.";
+    }
+
     /** Paket/aktivite kurulu mu? (menu ipucu icin) */
     public static boolean hasBydDevTools(Context c) {
         return installed(c, "com.byd.byddevelopmenttools");

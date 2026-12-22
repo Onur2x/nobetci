@@ -13,7 +13,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -33,15 +32,9 @@ public class KeepAliveService extends Service {
      */
     private static final boolean AUTO_PARK_ON_SCREEN_OFF_IMMEDIATE = true;
     private PowerManager.WakeLock lock;
-    private WifiManager.WifiLock wifiLock;
-    private static volatile boolean wifiLockHeld = false;
     private android.os.Handler h;
     private Runnable pendingAutoPark;
     private BroadcastReceiver screenRx;
-
-    public static boolean wifiLockHeld() {
-        return wifiLockHeld;
-    }
 
     public static void start(Context c) {
         try {
@@ -63,20 +56,7 @@ public class KeepAliveService extends Service {
         } catch (Throwable t) {
             Trace.log(this, "keep", "wakeLock hata: " + t);
         }
-        // Wi-Fi radyosunu ekran kapaliyken de acik tut (Yoldas'in "CPU ve Wi-Fi
-        // destegi" ile ayni amac). Bazi head unit'ler ekran kapaninca Wi-Fi'yi
-        // guc tasarrufuna alip ntfy baglantisini kesebiliyor.
-        try {
-            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-            if (wm != null) {
-                wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "burkay:nobetci:wifi");
-                wifiLock.setReferenceCounted(false);
-                wifiLock.acquire();
-                wifiLockHeld = wifiLock.isHeld();
-            }
-        } catch (Throwable t) {
-            Trace.log(this, "keep", "wifiLock hata: " + t);
-        }
+        // Arac kendi LTE internetini kullaniyor; Wi-Fi radyosuna dokunulmaz.
         scheduleRestartJob();
         WatchdogReceiver.schedule(this);
         // Telefonla iletisimi burada baslat: Activity kapansa da surer
@@ -84,8 +64,7 @@ public class KeepAliveService extends Service {
         registerScreenWatcher();
         Trace.log(this, "keep", "servis basladi pid=" + android.os.Process.myPid()
                 + " uptime=" + (android.os.SystemClock.elapsedRealtime() / 1000) + "sn"
-                + " wake=" + (lock != null && lock.isHeld())
-                + " wifiLock=" + wifiLockHeld);
+                + " wake=" + (lock != null && lock.isHeld()));
     }
 
     /**
@@ -243,11 +222,6 @@ public class KeepAliveService extends Service {
             if (h != null && pendingAutoPark != null) h.removeCallbacks(pendingAutoPark);
         } catch (Throwable ignored) {
         }
-        try {
-            if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
-        } catch (Throwable ignored) {
-        }
-        wifiLockHeld = false;
         try {
             if (lock != null && lock.isHeld()) lock.release();
         } catch (Throwable ignored) {

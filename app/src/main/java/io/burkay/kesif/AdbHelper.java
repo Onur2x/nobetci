@@ -399,12 +399,10 @@ public final class AdbHelper {
             }
             cl.shell("settings put secure accessibility_enabled 1", T);
             cl.shell("dumpsys deviceidle whitelist +" + PKG, T);
-            // Yoldas yardimcisinin "CPU ve Wi-Fi destegi"nin ADB karsiligi:
-            // uygulamanin arka planda calismasina izin ver, Wi-Fi uykusunu kapat.
+            // Uygulamanin arka planda calismasina izin ver. Arac kendi LTE
+            // internetini kullaniyor; Wi-Fi ayarlarina dokunulmaz.
             cl.shell("cmd appops set " + PKG + " RUN_IN_BACKGROUND allow", T);
             cl.shell("cmd appops set " + PKG + " RUN_ANY_IN_BACKGROUND allow", T);
-            cl.shell("settings put global wifi_sleep_policy 3", T);
-            cl.shell("svc wifi enable", T);
             // Arac kapaninca head unit uykuya geciyor (ekran kapanmadan proses
             // olduruluyor, alarm calismiyor). Sarjdayken ekrani/CPU'yu acik tut:
             // Yoldas yardimcisinin "CPU ve Wi-Fi destegi"nin ADB karsiligi.
@@ -595,6 +593,38 @@ public final class AdbHelper {
         sb.append("--- ADB TANI (salt okunur) ---\n");
         sb.append(AdbDiagnostics.collect(cmd -> cl.shellLine(cmd, T)).toText());
         return sb.toString();
+    }
+
+    /**
+     * Uyku tanisi: arac kilitlendikten sonra neden sustugunu ayirt etmek icin
+     * tek tusla salt-okunur ADB komutlarini calistirir (Suspend / Reboot /
+     * Olduruldu). Onceki boot_id prefs'te saklanir; degismisse reboot raporlanir.
+     */
+    public static String sleepDiag(Context c) {
+        AdbClient cl = conn(c);
+        if (cl == null) return SleepDiag.collect(null, null) + "\nson baglanti durumu: " + lastAdbStatus;
+        final String[] boot = {null};
+        SleepDiag.Shell sh = cmd -> {
+            String r = cl.shell(cmd, 8000);
+            if (cmd.startsWith("cat /proc/sys/kernel/random/boot_id") && r != null && !r.trim().isEmpty()) {
+                boot[0] = r.trim();
+            }
+            return r;
+        };
+        String prev = null;
+        try {
+            prev = c.getSharedPreferences("ayar", Context.MODE_PRIVATE).getString("sleepdiag_boot_id", null);
+        } catch (Throwable ignored) {
+        }
+        String rep = SleepDiag.collect(sh, prev);
+        try {
+            if (boot[0] != null && !boot[0].isEmpty()) {
+                c.getSharedPreferences("ayar", Context.MODE_PRIVATE).edit()
+                        .putString("sleepdiag_boot_id", boot[0]).apply();
+            }
+        } catch (Throwable ignored) {
+        }
+        return rep + "\nbaglanti: " + cl.host() + ":" + cl.port();
     }
 
     /**

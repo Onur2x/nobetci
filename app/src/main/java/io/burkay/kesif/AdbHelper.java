@@ -600,32 +600,81 @@ public final class AdbHelper {
      * tek tusla salt-okunur ADB komutlarini calistirir (Suspend / Reboot /
      * Olduruldu). Onceki boot_id prefs'te saklanir; degismisse reboot raporlanir.
      */
+    /** Uyku tanisi raporunun yazildigi ve telefona ek olarak gonderilen dosya. */
+    public static File sleepDiagFile(Context c) {
+        return new File(AndroidHal.reportDir(c), "uyku_tanisi.txt");
+    }
+
     public static String sleepDiag(Context c) {
         AdbClient cl = conn(c);
-        if (cl == null) return SleepDiag.collect(null, null) + "\nson baglanti durumu: " + lastAdbStatus;
-        final String[] boot = {null};
-        SleepDiag.Shell sh = cmd -> {
-            String r = cl.shell(cmd, 8000);
-            if (cmd.startsWith("cat /proc/sys/kernel/random/boot_id") && r != null && !r.trim().isEmpty()) {
-                boot[0] = r.trim();
+        String rep;
+        if (cl == null) {
+            rep = SleepDiag.collect(null, null) + "\nson baglanti durumu: " + lastAdbStatus
+                    + "\n--- UYGULAMA UYKU GUNLUGU ---\n" + SleepWatch.summary(c)
+                    + "\nbaglanti: yok";
+        } else {
+            final String[] boot = {null};
+            SleepDiag.Shell sh = cmd -> {
+                String r = cl.shell(cmd, 8000);
+                if (cmd.startsWith("cat /proc/sys/kernel/random/boot_id") && r != null && !r.trim().isEmpty()) {
+                    boot[0] = r.trim();
+                }
+                return r;
+            };
+            String prev = null;
+            try {
+                prev = c.getSharedPreferences("ayar", Context.MODE_PRIVATE).getString("sleepdiag_boot_id", null);
+            } catch (Throwable ignored) {
             }
-            return r;
-        };
-        String prev = null;
-        try {
-            prev = c.getSharedPreferences("ayar", Context.MODE_PRIVATE).getString("sleepdiag_boot_id", null);
-        } catch (Throwable ignored) {
-        }
-        String rep = SleepDiag.collect(sh, prev);
-        try {
-            if (boot[0] != null && !boot[0].isEmpty()) {
-                c.getSharedPreferences("ayar", Context.MODE_PRIVATE).edit()
-                        .putString("sleepdiag_boot_id", boot[0]).apply();
+            rep = SleepDiag.collect(sh, prev);
+            try {
+                if (boot[0] != null && !boot[0].isEmpty()) {
+                    c.getSharedPreferences("ayar", Context.MODE_PRIVATE).edit()
+                            .putString("sleepdiag_boot_id", boot[0]).apply();
+                }
+            } catch (Throwable ignored) {
             }
-        } catch (Throwable ignored) {
+            rep = rep + "\n--- UYGULAMA UYKU GUNLUGU ---\n" + SleepWatch.summary(c)
+                    + "\nbaglanti: " + cl.host() + ":" + cl.port();
         }
-        return rep + "\n--- UYGULAMA UYKU GUNLUGU ---\n" + SleepWatch.summary(c)
-                + "\nbaglanti: " + cl.host() + ":" + cl.port();
+        // Raporu dosyaya yaz ve telefona otomatik gonder (ozet + tam ek):
+        // kullanici ekran goruntusu cekmek zorunda kalmaz.
+        return rep + "\n" + saveAndSendSleep(c, rep);
+    }
+
+    /** Uyku tanisi raporunu diag/uyku_tanisi.txt'ye yazar; ntfy'ye ozet + ek olarak yollar. */
+    private static String saveAndSendSleep(Context c, String full) {
+        try {
+            File f = sleepDiagFile(c);
+            File dir = f.getParentFile();
+            if (dir != null && !dir.exists()) dir.mkdirs();
+            FileOutputStream out = new FileOutputStream(f);
+            try {
+                out.write(full.getBytes("UTF-8"));
+            } finally {
+                out.close();
+            }
+        } catch (Throwable t) {
+            return "telefona gonderim: rapor dosyasi yazilamadi (" + t.getClass().getSimpleName() + ")";
+        }
+        try {
+            android.content.SharedPreferences p = prefs(c);
+            String tp = p == null ? null : p.getString("ntfy_topic", Ntfy.DEFAULT_TOPIC);
+            if (tp == null || tp.trim().isEmpty()) return "telefona gonderim: ntfy konu adi bos (Ayarlar)";
+            String srv = Ntfy.fromPrefs(p);
+            String body = full.length() > 3500
+                    ? full.substring(0, 3500) + "\n...(kisaltildi; tamami ekte)"
+                    : full;
+            String r1 = Ntfy.sendRaw(srv, tp, "UYKU TANISI", body);
+            String r2 = new Ntfy(srv, tp).sendFile(sleepDiagFile(c), "UYKU RAPORU",
+                    "Nobetci uyku tanisi tam rapor (salt okunur)", 3, "text/plain");
+            Trace.log(c, "uyku", "tani telefona: ozet=" + r1 + " ek=" + r2);
+            boolean ok = r1 != null && r1.startsWith("ok") && r2 != null && r2.startsWith("ok");
+            return "telefona gonderim: " + (ok ? "gonderildi" : "hata")
+                    + " (ozet: " + r1 + ", ek: " + r2 + ")";
+        } catch (Throwable t) {
+            return "telefona gonderim: hata " + t.getClass().getSimpleName();
+        }
     }
 
     /**

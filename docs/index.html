@@ -1548,13 +1548,17 @@ function addItem(o){
     const box = $('#diagBox');
     if(box){ box.style.display='block'; box.textContent = '[' + o.title + '] ' + o.message; }
   }
-  if((o.title === 'HAL' || o.title === 'ADBTANI') && o.message){
+  if((o.title === 'HAL' || o.title === 'ADBTANI' || o.title === 'UYKU TANISI') && o.message){
     const box = $('#diagBox');
     if(box){ box.style.display='block'; box.textContent = '[' + o.title + '] ' + o.message; }
     diagWaitUntil = 0;
     if(o.title === 'HAL'){
       const hh = $('#halHint');
       if(hh) hh.textContent = 'HAL raporu geldi. Tam JSON dosyası: Akış/Kayıtlar listesindeki “Ek: hal_discovery.json (HAL RAPORU)” kartı.';
+    }
+    if(o.title === 'UYKU TANISI'){
+      const hh = $('#halHint');
+      if(hh) hh.textContent = 'Uyku tanısı geldi. Tam rapor dosyası: Akış/Kayıtlar listesindeki “Ek: uyku_tanisi.txt (UYKU RAPORU)” kartı.';
     }
   }
   allItems.sort((a,b)=> (b.time||0)-(a.time||0));
@@ -1567,7 +1571,8 @@ function addItem(o){
     // Gizlilik: kilit ekrani bildiriminde konum/BYD yaniti/tani/kamera URL'si gibi
     // hassas ayrintilar gosterilmez; yalnizca "uygulamayi ac" denir.
     const sensitive = o.title === 'BYD' || o.title === 'KURULUM' || o.title === 'TEMIZLENDI'
-      || o.title === 'TANI' || o.title === 'HAL' || o.title === 'ADBTANI' || !!o.attachment;
+      || o.title === 'TANI' || o.title === 'HAL' || o.title === 'ADBTANI'
+      || o.title === 'UYKU TANISI' || o.title === 'UYKU RAPORU' || !!o.attachment;
     if(!isStatus && document.hidden){
       bumpAppBadge();
     }

@@ -1038,7 +1038,7 @@ public class MainActivity extends Activity {
         updateBtn.setOnClickListener(v -> doUpdate());
         adbBtn.setOnClickListener(v -> adbOneTap());
         sleepBtn.setOnClickListener(v -> runAdb("Uyku tanisi toplaniyor (ADB)...", "Uyku tanisi",
-                () -> AdbHelper.sleepDiag(this)));
+                () -> AdbHelper.sleepDiag(this), AdbHelper.sleepDiagFile(this)));
         autostartBtn.setOnClickListener(v -> {
             String r = BydDevTools.openAutoStart(this);
             setStatus(r.replace('\n', ' '));
@@ -1437,7 +1437,7 @@ public class MainActivity extends Activity {
                         runAdb("ADB tani...", "ADB tani", () -> AdbHelper.diag(this));
                     } else if (choice.startsWith("Uyku tanisi")) {
                         runAdb("Uyku tanisi toplaniyor (ADB)...", "Uyku tanisi",
-                                () -> AdbHelper.sleepDiag(this));
+                                () -> AdbHelper.sleepDiag(this), AdbHelper.sleepDiagFile(this));
                     } else if (choice.startsWith("BYD Auto-start")) {
                         String r = BydDevTools.openAutoStart(this);
                         setStatus(r.replace('\n', ' '));
@@ -1515,7 +1515,8 @@ public class MainActivity extends Activity {
                     String preview = body.length() > 200000
                             ? body.substring(0, 200000) + "\n...(kisaltildi; tamami dosyada)"
                             : body;
-                    showLogDialog(title, preview, body, shareFile, "application/json; charset=utf-8",
+                    showLogDialog(title, preview, body, shareFile,
+                            title.startsWith("Uyku") ? "text/plain; charset=utf-8" : "application/json; charset=utf-8",
                             body.length() > 200000
                                     ? "Metin kisaltildi; dosyanin tamami Gonder/Kaydet (telefon eki veya Download dosyasi) ile alinir."
                                     : "Kopyala ile panoya al; Gonder/Kaydet ile telefona gonder veya Download'a dosya olarak kaydet.");
@@ -1758,14 +1759,17 @@ public class MainActivity extends Activity {
                         (d, w) -> copyToClipboard(fullText, "Panoya kopyalandi (" + fullText.length() + " karakter)"));
         if (sendFile != null && sendFile.isFile()) {
             final boolean isPark = title.startsWith("Park");
-            final String baseName = isPark ? "nobetci_log" : "hal_discovery";
+            final boolean isSleep = title.startsWith("Uyku");
+            final String baseName = isPark ? "nobetci_log" : (isSleep ? "uyku_tanisi" : "hal_discovery");
+            final String sendTitle = isPark ? "TANI LOG" : (isSleep ? "UYKU TANISI" : "HAL RAPORU");
+            final String ext = (isPark || isSleep) ? ".txt" : ".json";
             b.setNeutralButton("Gonder/Kaydet", (d, w) -> new AlertDialog.Builder(this)
                     .setTitle("Ne yapilsin?")
                     .setItems(new String[]{"Telefona gonder (ntfy eki)", "Dosyaya kaydet (Download)"}, (dd, which) -> {
                         if (which == 0) {
-                            sendLogToPhone(sendFile, isPark ? "TANI LOG" : "HAL RAPORU", hint, mime);
+                            sendLogToPhone(sendFile, sendTitle, hint, mime);
                         } else {
-                            saveLogToDownloads(sendFile, fullText, baseName, mime, isPark ? ".txt" : ".json");
+                            saveLogToDownloads(sendFile, fullText, baseName, mime, ext);
                         }
                     })
                     .setNegativeButton("Iptal", null)

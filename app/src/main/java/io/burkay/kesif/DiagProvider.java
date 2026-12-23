@@ -22,7 +22,7 @@ public class DiagProvider extends ContentProvider {
     public static final String AUTHORITY = "io.burkay.kesif.diag";
 
     /** Paylasima acik dosya adlari (yalnizca filesDir/diag altinda). */
-    private static final String[] ALLOWED = { "hal_discovery.json", "park_log.txt" };
+    private static final String[] ALLOWED = { "hal_discovery.json", "park_log.txt", "uyku_tanisi.txt" };
 
     public static Uri uriFor(File f) {
         return new Uri.Builder()

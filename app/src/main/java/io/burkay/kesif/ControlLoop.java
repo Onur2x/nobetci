@@ -651,7 +651,11 @@ public final class ControlLoop {
             if (topic == null || topic.trim().isEmpty()) return;
             String server = Ntfy.fromPrefs(c.getSharedPreferences("ayar", Context.MODE_PRIVATE));
             String body = Status.diag(c);
-            if (body.length() > 3500) body = body.substring(body.length() - 3500);
+            if (body.length() > 3500) {
+                // Bas (uyku ozeti, ag/akis durumu) korunur; kuyruk da (log sonu) eklenir.
+                body = body.substring(0, 1300) + "\n...(orta kisaltildi)...\n"
+                        + body.substring(body.length() - 2000);
+            }
             Ntfy.sendRaw(server, topic, "TANI", body);
         } catch (Throwable ignored) {
         }

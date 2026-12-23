@@ -45,14 +45,17 @@ public final class SleepWatch {
             try {
                 onProcessStart(app);
                 checkBoot(app);
-                tick(app);
+                // Ilk tur yalnizca taban degerleri kaydeder: onceki surec uyku
+                // sirasinda olduyse aradaki fark "ayni surecte uyandi" diye
+                // yanlis raporlanmasin (onProcessStart zaten surec kaydini yazar).
+                tick(app, true);
                 while (!Thread.currentThread().isInterrupted()) {
                     try {
                         Thread.sleep(TICK_MS);
                     } catch (InterruptedException e) {
                         return;
                     }
-                    tick(app);
+                    tick(app, false);
                 }
             } catch (Throwable ignored) {
             }
@@ -71,14 +74,16 @@ public final class SleepWatch {
     }
 
     /** Her 5 sn: derin uyku farki olustuysa suspend kaydi cikarir. */
-    static void tick(Context c) {
+    static void tick(Context c, boolean first) {
         try {
             SharedPreferences pr = c.getSharedPreferences(P, Context.MODE_PRIVATE);
             long ds = deepSleepMs();
             long up = SystemClock.uptimeMillis();
+            long el = SystemClock.elapsedRealtime();
             long prev = pr.getLong("sleep_ds_prev", -1L);
-            pr.edit().putLong("sleep_ds_prev", ds).putLong("alive_up", up).apply();
-            if (prev < 0) return;
+            pr.edit().putLong("sleep_ds_prev", ds).putLong("alive_up", up)
+                    .putLong("alive_el", el).apply();
+            if (prev < 0 || first) return;
             long gap = SleepDiag.gapMs(prev, ds, MIN_GAP_MS);
             if (gap <= 0) return;
             long gapSec = gap / 1000;
@@ -129,25 +134,32 @@ public final class SleepWatch {
         try {
             SharedPreferences pr = c.getSharedPreferences(P, Context.MODE_PRIVATE);
             long nowUp = SystemClock.uptimeMillis();
+            long nowEl = SystemClock.elapsedRealtime();
             long lastAlive = pr.getLong("alive_up", -1L);
+            long lastEl = pr.getLong("alive_el", -1L);
             String curBoot = readBootId();
             String storedBoot = pr.getString("boot_id", "");
-            pr.edit().putLong("alive_up", nowUp).apply();
-            if (lastAlive < 0 || nowUp <= lastAlive) return;
+            pr.edit().putLong("alive_up", nowUp).putLong("alive_el", nowEl).apply();
+            long gap = (lastEl > 0 && nowEl > lastEl) ? (nowEl - lastEl)
+                    : (lastAlive > 0 && nowUp > lastAlive ? (nowUp - lastAlive) : -1L);
+            if (gap < 0 || gap < MIN_PROC_GAP_MS) return;
             if (!storedBoot.isEmpty() && !curBoot.isEmpty() && !storedBoot.equals(curBoot)) return; // reboot: checkBoot yazar
-            long gap = nowUp - lastAlive;
-            if (gap < MIN_PROC_GAP_MS) return;
             long gapSec = gap / 1000;
+            // elapsedRealtime uykuyu da sayar; uptimeMillis saymaz. Ikisinin farki
+            // (kabaca) surec yokken cihazin derin uykuda gecirdigi suredir.
+            long awakeMs = (lastAlive > 0 && nowUp > lastAlive) ? (nowUp - lastAlive) : 0L;
+            long dsSec = Math.max(0L, (gap - awakeMs) / 1000);
             long now = System.currentTimeMillis();
             int cnt = pr.getInt("proc_restart_cnt", 0) + 1;
             pr.edit().putInt("proc_restart_cnt", cnt).putLong("proc_gap_s", gapSec)
-                    .putLong("proc_restart_ms", now).apply();
+                    .putLong("proc_ds_s", dsSec).putLong("proc_restart_ms", now).apply();
             String when = new SimpleDateFormat("dd.MM HH:mm:ss", Locale.US).format(new Date(now));
             String msg = "Uygulama süreci yeniden başladı (" + when + "): önceki süreç " + SleepDiag.fmtDur(gapSec)
-                    + " önce çalışıyordu; cihaz aynı açılışta (reboot yok). Sistem uygulamayı durdurmuş ya da "
+                    + " önce çalışıyordu" + (dsSec >= 15 ? " (bunun " + SleepDiag.fmtDur(dsSec) + " kadarı derin uyku)" : "")
+                    + "; cihaz aynı açılışta (reboot yok). Sistem uygulamayı durdurmuş ya da "
                     + "uyku sırasında öldürmüş olabilir (Auto-start / pil).";
             Trace.log(c, "uyku", msg);
-            Diag.event(c, "uyku", "warn", "PROC_RESTART", "gap=" + gapSec + "sn");
+            Diag.event(c, "uyku", "warn", "PROC_RESTART", "gap=" + gapSec + "sn uyku=" + dsSec + "sn");
             send(c, "UYKU", msg);
         } catch (Throwable ignored) {
         }

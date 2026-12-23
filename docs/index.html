@@ -504,8 +504,10 @@
     </div>
     <div class="btnrow">
       <button id="halBtn" class="btn-soft">HAL raporunu al (telefondan indir)</button>
+      <button id="sleepDiagBtn" class="btn-soft">Uyku tanısını al (PWA)</button>
     </div>
     <div class="hint" id="halHint">Araçtaki uygulamaya salt-okunur HAL keşfi yaptırır; özet ve tam JSON raporu telefona dosya olarak düşer.</div>
+    <div class="hint" id="sleepHint">Araçtaki uygulamaya salt-okunur uyku tanısı yaptırır; özet ve tam rapor (uyku_tanisi.txt) telefona dosya olarak düşer. Araçtaki uygulamanın güncel sürüm olması gerekir.</div>
     <div class="btnrow">
       <select id="clearWhat">
         <option value="all">Her şey (log+resim+video)</option>
@@ -939,6 +941,8 @@ $('#liveBox').onclick = e => { if(e.target === $('#liveBox')) closeLive(true); }
 function camOf(it){
   let s = ((it.message||'') + ' ' + (it.title||''));
   if(it.title === 'TANI') return null;
+  if(it.title === 'UYKU TANISI' || it.title === 'UYKU RAPORU' || it.title === 'UYKU'
+     || it.title === 'HAL RAPORU' || it.title === 'TANI LOG' || it.title === 'HAL') return null;
   if(s.indexOf('"t":"st"') !== -1) return null;
   // Arac kanal adlari: On, Sag, Arka, Sol (PWA: Ön, Sağ, Arka, Sol)
   s = s.replace(/\bOn\b/g, 'Ön').replace(/\bSag\b/g, 'Sağ');
@@ -1463,6 +1467,24 @@ $('#halBtn').onclick = async () => {
   }
 };
 
+$('#sleepDiagBtn').onclick = async () => {
+  const btn = $('#sleepDiagBtn');
+  const h = $('#sleepHint');
+  btn.disabled = true;
+  try{
+    await sendCmd({cmd:'uykudiag'});
+    if(h) h.textContent = 'Uyku tanısı istendi; araç uyanıksa birkaç saniye içinde özet (Teşhis kutusu) ve "Ek: uyku_tanisi.txt" dosyası gelir.';
+    const box = $('#diagBox');
+    if(box){ box.style.display = 'block'; box.textContent = 'Uyku tanısı isteği gönderildi, yanıt bekleniyor…'; }
+    diagWaitUntil = Date.now() + 30000;
+    setTimeout(() => poll(), 1500);
+  }catch(err){
+    if(h) h.textContent = 'Gönderilemedi: ' + err.message;
+  }finally{
+    setTimeout(() => { btn.disabled = false; }, 5000);
+  }
+};
+
 let diagWaitUntil = 0;
 
 function handleAck(o){
@@ -1758,7 +1780,9 @@ function renderFeed(){
   [...FEED.querySelectorAll('.card')].forEach(c=>c.remove());
 
   for(const it of items){
-    const cam = camOf(it) || 'Kamera';
+    const att0 = it.attachment;
+    const repTitle = (att0 && (it.title === 'UYKU RAPORU' || it.title === 'HAL RAPORU' || it.title === 'TANI LOG')) ? it.title : '';
+    const cam = repTitle || camOf(it) || 'Kamera';
     const card = document.createElement('div');
     card.className = 'card';
     const att = it.attachment;
@@ -1778,7 +1802,8 @@ function renderFeed(){
       sb.textContent = 'Paylaş';
       sb.onclick = () => {
         VIB();
-        navigator.share({title: 'Nöbetçi · ' + cam, text: ((it.message || '') + ' ' + timeStr).trim(), url: imgUrl || location.href}).catch(() => {});
+        const shareTxt = ((it.message || '') + ' ' + timeStr + (imgUrl ? '\n' + imgUrl : '')).trim();
+        navigator.share({title: 'Nöbetçi · ' + cam, text: shareTxt, url: imgUrl || location.href}).catch(() => {});
       };
       tools.appendChild(sb);
     }

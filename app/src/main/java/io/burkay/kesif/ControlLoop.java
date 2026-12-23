@@ -449,6 +449,31 @@ public final class ControlLoop {
             }).start();
             accepted(c, cmd, cid);
             return;
+        } else if ("uykudiag".equals(cmd)) {
+            // PWA'dan uyku tanisi: AdbHelper.sleepDiag salt-okunur ADB komutlarini
+            // calistirir, raporu dosyaya yazar ve telefona UYKU TANISI + uyku_tanisi.txt
+            // eki olarak gonderir. Ayarlari degistirmez, imza zorunludur.
+            final Context uc = c;
+            new Thread(() -> {
+                String res;
+                boolean okRes;
+                try {
+                    res = AdbHelper.sleepDiag(uc);
+                    okRes = res != null && !res.startsWith("hata:") && res.length() > 0;
+                } catch (Throwable ut) {
+                    res = "hata: " + ut.getClass().getSimpleName();
+                    okRes = false;
+                }
+                String whyU = okRes ? "" : Diag.clean(res);
+                if (okRes && res.contains("telefona gonderim: hata")) {
+                    int p = res.indexOf("telefona gonderim: hata");
+                    whyU = "rapor uretildi; " + res.substring(p);
+                }
+                finishAsync(uc, "uykudiag", cid, okRes, whyU);
+                sendStatus();
+            }).start();
+            accepted(c, cmd, cid);
+            return;
         } else if ("byd".equals(cmd)) {
             // BYD bulut API: locate / lock / unlock / climate_on / climate_off / find_car / vin
             final String action = cj.optString("action", "");

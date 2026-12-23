@@ -125,7 +125,10 @@ jobs:
           NOBETCI_STORE_PASSWORD: ${{ secrets.NOBETCI_STORE_PASSWORD }}
           NOBETCI_KEY_PASSWORD: ${{ secrets.NOBETCI_KEY_PASSWORD }}
           NOBETCI_KEY_ALIAS: ${{ secrets.NOBETCI_KEY_ALIAS }}
-        run: gradle :app:assembleDebug --no-daemon --stacktrace -PappVersionCode=$(( $(date +%s) / 60 ))
+        run: |
+          VC=$(( $(date +%s) / 60 ))
+          echo "APP_VC=$VC" >> "$GITHUB_ENV"
+          gradle :app:assembleDebug --no-daemon --stacktrace -PappVersionCode=$VC
 
       - name: Remove temporary keystore
         if: always()
@@ -143,5 +146,9 @@ jobs:
         with:
           tag_name: build-${{ github.run_number }}
           name: Kesif build ${{ github.run_number }}
+          # PWA surum kutusu bu satirdan araçtaki kurulu surumle karsilastirir.
+          body: |
+            Surum: 1.0.${{ env.APP_VC }}
+            Surum kodu (versionCode): ${{ env.APP_VC }}
           files: app/build/outputs/apk/debug/app-debug.apk
           fail_on_unmatched_files: true

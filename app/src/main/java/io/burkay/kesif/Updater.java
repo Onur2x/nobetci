@@ -3,6 +3,7 @@ package io.burkay.kesif;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
@@ -38,9 +39,35 @@ public final class Updater {
 
     /** Arka planda calistir. */
     public static void checkAndInstall(Context c, Callback cb) {
+        // Her adim Trace'e ve telefona (GUNCELLEME) yazilir; PWA'dan baslatilan
+        // guncellemede ne oldugu (indirme, imza, guncel, kurulum penceresi) boylece
+        // aractan gorulebilir.
+        final Callback logCb = new Callback() {
+            @Override
+            public void onStatus(String s) {
+                try {
+                    Trace.log(c, "guncelle", s);
+                } catch (Throwable ignored) {
+                }
+                try {
+                    SharedPreferences pr = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
+                    String tp = pr.getString("ntfy_topic", Ntfy.DEFAULT_TOPIC);
+                    if (tp != null && !tp.trim().isEmpty()) {
+                        Ntfy.sendRaw(Ntfy.fromPrefs(pr), tp, "GUNCELLEME", s);
+                    }
+                } catch (Throwable ignored) {
+                }
+                if (cb != null) {
+                    try {
+                        cb.onStatus(s);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        };
         Thread t = new Thread(() -> {
             try {
-                step(cb, "Surum kontrol ediliyor...");
+                step(logCb, "Surum kontrol ediliyor...");
                 JSONObject rel = getJson(API);
                 String tag = rel.optString("tag_name", "");
                 String url = null;
@@ -58,54 +85,54 @@ public final class Updater {
                     }
                 }
                 if (url == null) {
-                    step(cb, "APK bulunamadi");
+                    step(logCb, "APK bulunamadi");
                     return;
                 }
                 File out = new File(c.getCacheDir(), "update.apk");
                 if (out.exists()) out.delete();
-                step(cb, "Indiriliyor: " + tag);
-                download(url, out, cb);
+                step(logCb, "Indiriliyor: " + tag);
+                download(url, out, logCb);
 
                 if (size > 0 && out.length() != size) {
-                    step(cb, "Indirilen APK boyutu uyusmuyor; kurulum iptal");
+                    step(logCb, "Indirilen APK boyutu uyusmuyor; kurulum iptal");
                     out.delete();
                     return;
                 }
                 if (!sameSignature(c, out)) {
-                    step(cb, "APK imzasi kurulu uygulamayla uyusmuyor; kurulum iptal");
+                    step(logCb, "APK imzasi kurulu uygulamayla uyusmuyor; kurulum iptal");
                     out.delete();
                     return;
                 }
                 int newVc = apkVersionCode(c, out);
                 int curVc = installedVersionCode(c);
                 if (newVc <= 0) {
-                    step(cb, "APK okunamadi");
+                    step(logCb, "APK okunamadi");
                     return;
                 }
                 if (newVc <= curVc) {
-                    step(cb, "Guncel (kurulu " + curVc + ", yeni " + newVc + ")");
+                    step(logCb, "Guncel (kurulu " + curVc + ", yeni " + newVc + ")");
                     return;
                 }
-                step(cb, "Kuruluyor: " + curVc + " -> " + newVc);
+                step(logCb, "Kuruluyor: " + curVc + " -> " + newVc);
                 // 0) En iyi yol: yerel ADB ile SESSIZ kurulum (Yoldas yardimcisi yontemi)
                 String adbRes = null;
                 try {
                     if (AdbHelper.conn(c) != null) {
-                        step(cb, "ADB ile sessiz kurulum deneniyor...");
+                        step(logCb, "ADB ile sessiz kurulum deneniyor...");
                         adbRes = AdbHelper.installApk(c, out);
                     }
                 } catch (Throwable ignored) {
                 }
                 if (adbRes != null && adbRes.contains("basarili")) {
-                    step(cb, adbRes);
+                    step(logCb, adbRes);
                     return;
                 }
                 String res = install(c, out);
                 notifyReady(c, out);
-                step(cb, res + " (bildirimden de kurabilirsin)"
+                step(logCb, res + " (bildirimden de kurabilirsin)"
                         + (adbRes != null ? " | adb: " + adbRes : ""));
             } catch (Throwable e) {
-                step(cb, "Guncelleme hata: " + e.getClass().getSimpleName());
+                step(logCb, "Guncelleme hata: " + e.getClass().getSimpleName());
             }
         }, "updater");
         t.setDaemon(true);

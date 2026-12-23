@@ -508,6 +508,7 @@
     </div>
     <div class="hint" id="halHint">Araçtaki uygulamaya salt-okunur HAL keşfi yaptırır; özet ve tam JSON raporu telefona dosya olarak düşer.</div>
     <div class="hint" id="sleepHint">Araçtaki uygulamaya salt-okunur uyku tanısı yaptırır; özet ve tam rapor (uyku_tanisi.txt) telefona dosya olarak düşer. Araçtaki uygulamanın güncel sürüm olması gerekir.</div>
+    <pre id="verBox" class="diag" style="display:block">Sürümler: yükleniyor…</pre>
     <div class="btnrow">
       <select id="clearWhat">
         <option value="all">Her şey (log+resim+video)</option>
@@ -942,7 +943,8 @@ function camOf(it){
   let s = ((it.message||'') + ' ' + (it.title||''));
   if(it.title === 'TANI') return null;
   if(it.title === 'UYKU TANISI' || it.title === 'UYKU RAPORU' || it.title === 'UYKU'
-     || it.title === 'HAL RAPORU' || it.title === 'TANI LOG' || it.title === 'HAL') return null;
+     || it.title === 'HAL RAPORU' || it.title === 'TANI LOG' || it.title === 'HAL'
+     || it.title === 'GUNCELLEME') return null;
   if(s.indexOf('"t":"st"') !== -1) return null;
   // Arac kanal adlari: On, Sag, Arka, Sol (PWA: Ön, Sağ, Arka, Sol)
   s = s.replace(/\bOn\b/g, 'Ön').replace(/\bSag\b/g, 'Sağ');
@@ -991,7 +993,7 @@ let bydLockOn = false, bydClimeOn = false;
 /* Teşhis özeti (Ayarlar > Sistem): yapılandırılmış alanlardan okunur. */
 function renderHealth(o){
   const el = $('#healthBox'); if(!el) return;
-  if(!o){ el.textContent = 'Teşhis özeti: araç durumu bekleniyor…'; return; }
+  if(!o){ el.textContent = 'Teşhis özeti: araç durumu bekleniyor…'; renderVersions(null); return; }
   let lastCmd = '—';
   try{
     const c = JSON.parse(o.cmdLast || '{}');
@@ -1019,6 +1021,99 @@ function renderHealth(o){
       + ' · BYD hesabı: ' + (o.byd ? 'kayıtlı' : (o.bydErr === 'decrypt' ? 'ÇÖZÜLEMEDİ (yeniden kaydet)' : 'yok'))
   ];
   el.textContent = lines.join('\n');
+  renderVersions(o);
+}
+
+/* ---- sürümler: araçtaki uygulama (ver), son GitHub yayını (build-N), açık PWA sürümü ---- */
+// Araçtaki sürüm kodu epoch dakikadır: 1.0.<epoch dakika>. GitHub yayınının
+// başlığındaki "Surum: 1.0.X" satırıyla ya da doğrudan versionCode ile karşılaştırılır.
+let relLatest = null;   // {tag, name, ver, vc, at, err}
+let relTryAt = 0;
+let pwaCacheName = '';
+function verVc(ver){
+  const m = String(ver || '').match(/^1\.0\.(\d+)$/);
+  const n = m ? parseInt(m[1], 10) : 0;
+  return (n > 20000000 && n < 60000000) ? n : 0;
+}
+function fmtVerDate(ver){
+  const vc = verVc(ver);
+  if(!vc) return '';
+  const d = new Date(vc * 60000);
+  return p2(d.getDate()) + '.' + p2(d.getMonth()+1) + '.' + d.getFullYear()
+    + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+}
+function renderVersions(o){
+  const el = $('#verBox'); if(!el) return;
+  const cur = (o && o.ver) ? String(o.ver) : '';
+  const curVc = verVc(cur);
+  const l1 = 'Araçtaki uygulama (kurulu): ' + (cur
+    ? cur + (curVc ? ' · ' + fmtVerDate(cur) + ' (araç saatiyle derleme zamanı)' : '')
+    : 'henüz DURUM gelmedi');
+  let l2, l3;
+  if(!relLatest){
+    l2 = 'Son GitHub yayını: sorgulanıyor…';
+    l3 = 'Durum: —';
+  } else if(relLatest.err){
+    l2 = 'Son GitHub yayını: alınamadı (' + relLatest.err + ')'
+      + (relLatest.tag ? ' · son bilinen: ' + relLatest.tag + (relLatest.ver ? ' · ' + relLatest.ver : '') : '');
+    l3 = 'Durum: şu an karşılaştırılamıyor';
+  } else {
+    l2 = 'Son GitHub yayını: ' + (relLatest.tag || relLatest.name || '—')
+      + (relLatest.ver ? ' · sürüm ' + relLatest.ver + ' · ' + fmtVerDate(relLatest.ver) : ' · sürüm bilgisi yok (eski yayın)');
+    if(curVc && relLatest.vc){
+      l3 = curVc >= relLatest.vc
+        ? 'Durum: araçtaki uygulama GÜNCEL (' + relLatest.tag + ').'
+        : 'Durum: araçtaki uygulama ESKİ — Güncelle düğmesi ' + relLatest.tag + ' sürümünü indirir.';
+    } else if(curVc){
+      l3 = 'Durum: yayının sürümü bilinmiyor, kurulu ' + cur + ' ile karşılaştırılamadı.';
+    } else {
+      l3 = 'Durum: —';
+    }
+  }
+  const l4 = 'PWA (telefonda açık): ' + (pwaCacheName || '—');
+  el.textContent = [l1, l2, l3, l4].join('\n');
+}
+async function fetchLatestRelease(force){
+  const now = Date.now();
+  if(!force && relLatest && !relLatest.err && relLatest.at && now - relLatest.at < 600000) return;
+  if(!force && relLatest && relLatest.err && now - relTryAt < 120000) return;
+  relTryAt = now;
+  try{
+    const r = await fetch('https://api.github.com/repos/burkaybaddal/nobetci/releases/latest', {
+      cache: 'no-store', headers: {'Accept': 'application/vnd.github+json'}
+    });
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    const body = String(j.body || '');
+    const m = body.match(/S[uü]r[uü]m:\s*1\.0\.(\d+)/i);
+    relLatest = { tag: j.tag_name || '', name: j.name || '', ver: m ? '1.0.' + m[1] : '',
+      vc: m ? parseInt(m[1], 10) : 0, at: Date.now(), err: '' };
+    try{ localStorage.setItem('pwa_rel_latest', JSON.stringify(relLatest)); }catch(e){}
+  }catch(e){
+    let old = null;
+    try{ old = JSON.parse(localStorage.getItem('pwa_rel_latest') || 'null'); }catch(e2){}
+    const msg = String((e && e.message) || e);
+    relLatest = (old && old.tag) ? Object.assign({}, old, { err: msg, at: Date.now() })
+      : { err: msg, at: now };
+  }
+  renderVersions(latestStatus());
+}
+function initVersions(){
+  try{
+    const c0 = JSON.parse(localStorage.getItem('pwa_rel_latest') || 'null');
+    if(c0 && c0.tag) relLatest = c0;
+  }catch(e){}
+  try{
+    if('caches' in window){
+      caches.keys().then(ks => {
+        const vs = ks.filter(k => /^nobetci-v\d+$/.test(k))
+          .sort((a,b) => parseInt(b.slice(9), 10) - parseInt(a.slice(9), 10));
+        if(vs[0]){ pwaCacheName = vs[0]; renderVersions(latestStatus()); }
+      }).catch(() => {});
+    }
+  }catch(e){}
+  renderVersions(latestStatus());
+  fetchLatestRelease().catch(() => {});
 }
 
 function renderStatus(){
@@ -1360,8 +1455,9 @@ $('#updBtn').onclick = async () => {
   btn.disabled = true;
   try{
     await sendCmd({cmd:'update'});
-    $('#recHint').textContent = 'Güncelleme komutu gönderildi. Araç yeni sürümü indirip kurulum ekranını açacak.';
+    $('#recHint').textContent = 'Güncelleme komutu gönderildi. Araç yeni sürümü indirir; ADB bağlıysa sessiz kurar, değilse araç ekranındaki kurulum penceresine dokunmak gerekir. Yeni sürümde gelişmeler GÜNCELLEME mesajı olarak buraya düşer.';
     setTimeout(() => poll(), 3000);
+    setTimeout(() => { fetchLatestRelease(true).catch(() => {}); }, 25000);
   }catch(err){
     $('#recHint').textContent = 'Güncelleme komutu gönderilemedi: ' + err.message;
   }finally{
@@ -1566,9 +1662,13 @@ function addItem(o){
     if(box){ box.style.display='block'; box.textContent = o.message; }
     diagWaitUntil = 0;
   }
-  if((o.title === 'KURULUM' || o.title === 'TEMIZLENDI') && o.message){
+  if((o.title === 'KURULUM' || o.title === 'TEMIZLENDI' || o.title === 'GUNCELLEME') && o.message){
     const box = $('#diagBox');
     if(box){ box.style.display='block'; box.textContent = '[' + o.title + '] ' + o.message; }
+    if(o.title === 'GUNCELLEME'){
+      const rh = $('#recHint');
+      if(rh) rh.textContent = 'Araç güncelleme: ' + o.message;
+    }
   }
   if((o.title === 'HAL' || o.title === 'ADBTANI' || o.title === 'UYKU TANISI') && o.message){
     const box = $('#diagBox');
@@ -1703,6 +1803,7 @@ setInterval(() => { statTick(); }, 30000);
 /* Elle yenile: stream'i yeniden baslat + durum iste */
 async function poll(){
   sendCmd({cmd:'stat'}, {bg:true}).catch(()=>{});
+  fetchLatestRelease().catch(()=>{});
   if(!streaming) startStream();
 }
 
@@ -1749,7 +1850,7 @@ function renderFeed(){
   const items = (selectedCam
     ? allItems.filter(it => camOf(it) === selectedCam)
     : allItems
-  ).filter(it => it.title !== 'TANI'
+  ).filter(it => it.title !== 'TANI' && it.title !== 'GUNCELLEME'
       && ((it.message||'') + ' ' + (it.title||'')).indexOf('"t":"st"') === -1);
 
   if(!items.length){
@@ -2457,6 +2558,7 @@ notifStateText();
 if(hasPin()) showLock();
 tickLive();
 flushQueue();
+initVersions();
 startStream();
 </script>
 </body>

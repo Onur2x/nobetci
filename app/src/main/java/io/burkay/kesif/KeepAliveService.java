@@ -61,6 +61,8 @@ public class KeepAliveService extends Service {
         WatchdogReceiver.schedule(this);
         // Telefonla iletisimi burada baslat: Activity kapansa da surer
         ControlLoop.start(this);
+        // Uyku/uyanma ve surec yeniden baslamasi kaydi (suspend mi, reboot mu, oldurulme mi).
+        SleepWatch.start(this);
         registerScreenWatcher();
         Trace.log(this, "keep", "servis basladi pid=" + android.os.Process.myPid()
                 + " uptime=" + (android.os.SystemClock.elapsedRealtime() / 1000) + "sn"

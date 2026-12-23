@@ -44,6 +44,25 @@ public class SleepDiagTest {
     }
 
     @Test
+    public void gapMsDetectsOnlyRealSuspend() {
+        // 20 sn'lik gercek suspend (10000 -> 30000 ms) algilanir.
+        assertEquals(20000L, SleepDiag.gapMs(10000L, 30000L, 15000L));
+        // 5 sn'lik kucuk gecikme sayilmaz.
+        assertEquals(0L, SleepDiag.gapMs(10000L, 15000L, 15000L));
+        // Geri giden deger (reboot) veya ilk olcum (-1) sifir doner.
+        assertEquals(0L, SleepDiag.gapMs(30000L, 10000L, 15000L));
+        assertEquals(0L, SleepDiag.gapMs(-1L, 30000L, 15000L));
+    }
+
+    @Test
+    public void fmtDurFormatsTurkishShort() {
+        assertEquals("45sn", SleepDiag.fmtDur(45));
+        assertEquals("2dk 5sn", SleepDiag.fmtDur(125));
+        assertEquals("1s 20dk", SleepDiag.fmtDur(4800));
+        assertEquals("0sn", SleepDiag.fmtDur(-5));
+    }
+
+    @Test
     public void detectsRebootAndCarpower() {
         final String boot = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
         SleepDiag.Shell sh = cmd -> {

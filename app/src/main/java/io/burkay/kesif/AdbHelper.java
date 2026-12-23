@@ -624,7 +624,8 @@ public final class AdbHelper {
             }
         } catch (Throwable ignored) {
         }
-        return rep + "\nbaglanti: " + cl.host() + ":" + cl.port();
+        return rep + "\n--- UYGULAMA UYKU GUNLUGU ---\n" + SleepWatch.summary(c)
+                + "\nbaglanti: " + cl.host() + ":" + cl.port();
     }
 
     /**

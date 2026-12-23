@@ -139,6 +139,25 @@ public final class SleepDiag {
         return s.toString();
     }
 
+    /**
+     * Iki olcum arasindaki derin uyku (elapsedRealtime - uptimeMillis) artisi
+     * en az minGapMs ise farki, degilse 0 doner.
+     */
+    public static long gapMs(long prevDsMs, long nowDsMs, long minGapMs) {
+        if (prevDsMs < 0 || nowDsMs <= prevDsMs) return 0L;
+        long d = nowDsMs - prevDsMs;
+        return d >= minGapMs ? d : 0L;
+    }
+
+    /** Saniyeyi "1s 20dk", "12dk 5sn", "45sn" gibi kisaltir. */
+    public static String fmtDur(long sec) {
+        if (sec < 0) sec = 0;
+        long h = sec / 3600, m = (sec % 3600) / 60, s = sec % 60;
+        if (h > 0) return h + "s " + m + "dk";
+        if (m > 0) return m + "dk " + s + "sn";
+        return s + "sn";
+    }
+
     private static String shortId(String id) {
         return id.length() > 8 ? id.substring(0, 8) : id;
     }

@@ -393,6 +393,7 @@
     <span class="sb" hidden>WiFi <b id="stWifi">—</b></span>
     <span class="sb">Şebeke <b id="stMob">—</b></span>
     <span class="sb">İnternet <b id="stNet">—</b></span>
+    <span class="sb">Uyku <b id="stSleep">—</b></span>
     <span class="sb">Batarya <b id="stSoc">—</b></span>
     <span class="sb">12V <b id="stAux">—</b></span>
     <span class="sb">Menzil <b id="stRange">—</b></span>
@@ -457,6 +458,7 @@
     <div class="phead">Bağlantı Kalitesi</div>
     <div class="qgrid">
       <div class="qitem" hidden><small>WiFi</small><b id="qWifi">—</b></div>
+      <div class="qitem"><small>Derin uyku</small><b id="qSleep">—</b></div>
       <div class="qitem"><small>Şebeke</small><b id="qMob">—</b></div>
       <div class="qitem"><small>İnternet</small><b id="qNet">—</b></div>
       <div class="qitem"><small>Araç verisi</small><b id="qAge">—</b></div>
@@ -1004,6 +1006,11 @@ function renderHealth(o){
     'Akü koruması: ' + (o.akuState || (o.akuLow ? 'LOW' : 'UNKNOWN'))
       + (o.aux != null && o.aux > 0 ? ' · ' + o.aux.toFixed(1) + ' V' : ' · voltaj okunamıyor'),
     'Watchdog yeniden başlatma: ' + (o.wdRestart != null ? o.wdRestart : 0),
+    'Derin uyku (açılıştan beri): ' + fmtUp(o.ds != null ? o.ds : 0)
+      + ' · uyku sayısı: ' + (o.dsCnt != null ? o.dsCnt : 0)
+      + (o.dsGap > 0 ? ' · son uyku ' + fmtUp(o.dsGap) + (o.dsWakeAgo >= 0 ? ' (' + fmtAge(o.dsWakeAgo) + ' önce uyandı)' : '') : ' · uyku görülmedi')
+      + ' · reboot: ' + (o.bootCnt != null ? o.bootCnt : 0)
+      + ' · süreç yeniden: ' + (o.procCnt != null ? o.procCnt : 0),
     'Komut güvenliği: ' + (o.cmdKey ? 'anahtar tanımlı' : 'ANAHTAR YOK — komutlar reddedilir')
       + ' · BYD hesabı: ' + (o.byd ? 'kayıtlı' : (o.bydErr === 'decrypt' ? 'ÇÖZÜLEMEDİ (yeniden kaydet)' : 'yok'))
   ];
@@ -1017,12 +1024,13 @@ function renderStatus(){
     dot.className = 'sdot';
     txt.textContent = topic() ? 'Araçtan veri yok' : 'Konu girilmedi';
     $('#stWifi').textContent='—'; $('#stNet').textContent='—';
+    $('#stSleep').textContent='—';
     $('#stUp').textContent='—'; $('#stSentry').textContent='—';
     $('#stSoc').textContent='—'; $('#stAux').textContent='—';
     $('#stRange').textContent='—'; $('#stMob').textContent='—';
     $('#stPark').textContent='—'; $('#stApark').textContent='—';
     $('#stAku').textContent='—'; $('#stDash').textContent='—';
-    $('#qWifi').textContent='—'; $('#qMob').textContent='—'; $('#qNet').textContent='—';
+    $('#qWifi').textContent='—'; $('#qSleep').textContent='—'; $('#qMob').textContent='—'; $('#qNet').textContent='—';
     ['pkPark','pkApark','pkAku','pkNight','pkDash','pkHq','pkLock','pkClime','pkAlarm','pkAi'].forEach(id => {
       const b = $('#'+id); b.classList.remove('on','warn');
       b.textContent = b.textContent.split(':')[0].replace(/[:\s]+$/,'') + ': —';
@@ -1040,6 +1048,10 @@ function renderStatus(){
   const wq = wifiQuality(o.wifi);
   $('#stWifi').textContent = o.wifiOn ? (o.wifi + ' dBm (' + wq.t + ')') : 'kapalı';
   $('#stNet').textContent = o.net ? 'var' : 'yok';
+  const sleepTxt = (o.dsGap > 0)
+    ? (fmtUp(o.dsGap) + (o.dsWakeAgo >= 0 ? ' · ' + fmtAge(o.dsWakeAgo) + ' önce' : ''))
+    : 'görülmedi';
+  $('#stSleep').textContent = (o.dsGap > 0) ? fmtUp(o.dsGap) : 'yok';
   $('#stUp').textContent = fmtUp(o.up);
   $('#stSentry').textContent = o.sentry ? 'açık' : 'kapalı';
 
@@ -1060,6 +1072,7 @@ function renderStatus(){
 
   // baglanti kalitesi karti
   $('#qWifi').textContent = o.wifiOn ? (o.wifi + ' dBm · ' + wq.t) : 'kapalı';
+  $('#qSleep').textContent = sleepTxt + ' · toplam ' + fmtUp(o.ds != null ? o.ds : 0);
   $('#qMob').textContent = (o.mobNet || '—') + (mob ? (' · ' + mob) : '');
   $('#qNet').textContent = o.net ? 'var' : 'yok';
 

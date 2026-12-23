@@ -81,6 +81,15 @@ public final class Status {
             o.put("adbHelper", pr.getBoolean("adb_helper", false));
             o.put("acc", Protection.isEnabled(c));
             o.put("sdk", Build.VERSION.SDK_INT);
+            // --- uyku: suspend / reboot / surec yeniden baslamasi ---
+            o.put("ds", SleepWatch.deepSleepMs() / 1000);
+            o.put("dsCnt", pr.getInt("sleep_cnt", 0));
+            o.put("dsGap", pr.getLong("sleep_last_gap_s", 0));
+            long sleepWakeMs = pr.getLong("sleep_last_wake_ms", 0);
+            o.put("dsWakeAgo", sleepWakeMs > 0 ? (now - sleepWakeMs) / 1000 : -1);
+            o.put("bootCnt", pr.getInt("boot_cnt", 0));
+            o.put("procCnt", pr.getInt("proc_restart_cnt", 0));
+            o.put("procGap", pr.getLong("proc_gap_s", 0));
             o.put("stream", ControlLoop.streamAlive());
             o.put("hb", ControlLoop.heartbeatAlive());
             o.put("streamIdle", ControlLoop.streamIdleSec());
@@ -124,6 +133,7 @@ public final class Status {
                 .append(" pilMuaf=").append(pm != null && pm.isIgnoringBatteryOptimizations(c.getPackageName()) ? "EVET" : "HAYIR")
                 .append(" adbYardimci=").append(pr.getBoolean("adb_helper", false) ? "ACIK" : "kapali")
                 .append(" sdk=").append(Build.VERSION.SDK_INT).append('\n');
+        sb.append("uyku: ").append(SleepWatch.summary(c)).append('\n');
         sb.append("akis=").append(ControlLoop.streamAlive() ? "canli" : "YOK")
                 .append(" hb=").append(ControlLoop.heartbeatAlive() ? "canli" : "YOK")
                 .append(" streamIdle=").append(ControlLoop.streamIdleSec()).append("sn")

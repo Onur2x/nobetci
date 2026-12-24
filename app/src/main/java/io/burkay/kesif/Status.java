@@ -99,6 +99,15 @@ public final class Status {
             o.put("statFailAgo", failMs > 0 ? (now - failMs) / 1000 : -1);
             o.put("statRes", pr.getString("status_last", ""));
             o.put("streamRes", pr.getString("stream_last", ""));
+            // --- uyku engelleme (AP hold + HAL keep-awake) ---
+            o.put("kaOn", pr.getBoolean(KeepAwake.PREF_ON, false));
+            o.put("kaAp", pr.getString(KeepAwake.PREF_AP, "yok"));
+            o.put("kaHal", pr.getString(KeepAwake.PREF_HAL, "yok"));
+            long kaMs = pr.getLong(KeepAwake.PREF_LAST, 0);
+            o.put("kaAgo", kaMs > 0 ? (now - kaMs) / 1000 : -1);
+            o.put("kaCnt", pr.getInt(KeepAwake.PREF_CNT, 0));
+            String hd = pr.getString(KeepAwake.PREF_HAL, "");
+            o.put("kaRes", hd.length() > 160 ? hd.substring(0, 160) : hd);
             long halTs = pr.getLong("hal_ts", 0);
             o.put("halAgo", halTs > 0 ? (now - halTs) / 1000 : -1);
             o.put("halFound", pr.getInt("hal_found", 0));
@@ -134,6 +143,8 @@ public final class Status {
                 .append(" adbYardimci=").append(pr.getBoolean("adb_helper", false) ? "ACIK" : "kapali")
                 .append(" sdk=").append(Build.VERSION.SDK_INT).append('\n');
         sb.append("uyku: ").append(SleepWatch.summary(c)).append('\n');
+        sb.append("uykuengel: ").append(KeepAwake.isEnabled(c) ? "ACIK" : "kapali")
+                .append(" | ").append(KeepAwake.summary(c)).append('\n');
         sb.append("akis=").append(ControlLoop.streamAlive() ? "canli" : "YOK")
                 .append(" hb=").append(ControlLoop.heartbeatAlive() ? "canli" : "YOK")
                 .append(" streamIdle=").append(ControlLoop.streamIdleSec()).append("sn")

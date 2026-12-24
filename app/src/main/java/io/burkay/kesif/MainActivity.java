@@ -937,6 +937,8 @@ public class MainActivity extends Activity {
         colAyar.addView(adbBtn, block(0, 0, 0, 6));
         Button sleepBtn = Ui.button(this, "Uyku tanisi (tek tus, ADB)", 11.5f);
         colAyar.addView(sleepBtn, block(0, 0, 0, 6));
+        Button keepAwakeBtn = Ui.button(this, "Uyku engelle (ac/kapat)", 11.5f);
+        colAyar.addView(keepAwakeBtn, block(0, 0, 0, 6));
         Button autostartBtn = Ui.button(this, "BYD Auto-start ekrani (OFF olmali)", 11.5f);
         colAyar.addView(autostartBtn, block(0, 0, 0, 6));
         Button updateBtn = Ui.button(this, "Guncelle", 12f);
@@ -1039,6 +1041,17 @@ public class MainActivity extends Activity {
         adbBtn.setOnClickListener(v -> adbOneTap());
         sleepBtn.setOnClickListener(v -> runAdb("Uyku tanisi toplaniyor (ADB)...", "Uyku tanisi",
                 () -> AdbHelper.sleepDiag(this), AdbHelper.sleepDiagFile(this)));
+        keepAwakeBtn.setOnClickListener(v -> runAdb("Uyku engelleme degistiriliyor...", "Uyku engelle", () -> {
+            boolean want = !KeepAwake.isEnabled(this);
+            String r = KeepAwake.setEnabled(this, want);
+            ControlLoop.sendStatusAsync(this);
+            return r;
+        }));
+        keepAwakeBtn.setOnLongClickListener(v -> {
+            showText("Uyku engelleme", "Durum: " + (KeepAwake.isEnabled(this) ? "ACIK" : "kapali")
+                    + "\n" + KeepAwake.summary(this));
+            return true;
+        });
         autostartBtn.setOnClickListener(v -> {
             String r = BydDevTools.openAutoStart(this);
             setStatus(r.replace('\n', ' '));
@@ -1412,6 +1425,7 @@ public class MainActivity extends Activity {
         list.add("Cihaz bilgisi (IMEI / ulke kodu)");
         list.add("ADB tani (bagliyken)");
         list.add("Uyku tanisi (bagliyken)");
+        list.add("Uyku engelle (ac/kapat)");
         list.add("BYD Auto-start ekrani (OFF olmali)");
         list.add("BYD HAL kesfi (salt okunur)");
         final java.io.File halFile = new java.io.File(AndroidHal.reportDir(this), "hal_discovery.json");
@@ -1438,6 +1452,13 @@ public class MainActivity extends Activity {
                     } else if (choice.startsWith("Uyku tanisi")) {
                         runAdb("Uyku tanisi toplaniyor (ADB)...", "Uyku tanisi",
                                 () -> AdbHelper.sleepDiag(this), AdbHelper.sleepDiagFile(this));
+                    } else if (choice.startsWith("Uyku engelle")) {
+                        runAdb("Uyku engelleme degistiriliyor...", "Uyku engelle", () -> {
+                            boolean want = !KeepAwake.isEnabled(this);
+                            String r = KeepAwake.setEnabled(this, want);
+                            ControlLoop.sendStatusAsync(this);
+                            return r;
+                        });
                     } else if (choice.startsWith("BYD Auto-start")) {
                         String r = BydDevTools.openAutoStart(this);
                         setStatus(r.replace('\n', ' '));

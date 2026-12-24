@@ -508,6 +508,10 @@
     </div>
     <div class="hint" id="halHint">Araçtaki uygulamaya salt-okunur HAL keşfi yaptırır; özet ve tam JSON raporu telefona dosya olarak düşer.</div>
     <div class="hint" id="sleepHint">Araçtaki uygulamaya salt-okunur uyku tanısı yaptırır; özet ve tam rapor (uyku_tanisi.txt) telefona dosya olarak düşer. Araçtaki uygulamanın güncel sürüm olması gerekir.</div>
+    <div class="btnrow">
+      <button id="keepAwakeBtn" class="btn-soft">Uyku engelle (aç/kapat)</button>
+    </div>
+    <div class="hint" id="keepAwakeHint">Uyku engeli kapalı. Açınca araçtaki uygulama AP hold ve BYD HAL keep-awake yollarını dener; izin yoksa bunu dürüstçe bildirir. 12V akü düşerse otomatik kapanır. Araçtaki uygulamanın güncel sürüm olması gerekir.</div>
     <pre id="verBox" class="diag" style="display:block">Sürümler: yükleniyor…</pre>
     <div class="btnrow">
       <select id="clearWhat">
@@ -944,7 +948,7 @@ function camOf(it){
   if(it.title === 'TANI') return null;
   if(it.title === 'UYKU TANISI' || it.title === 'UYKU RAPORU' || it.title === 'UYKU'
      || it.title === 'HAL RAPORU' || it.title === 'TANI LOG' || it.title === 'HAL'
-     || it.title === 'GUNCELLEME') return null;
+     || it.title === 'GUNCELLEME' || it.title === 'UYKU ENGEL') return null;
   if(s.indexOf('"t":"st"') !== -1) return null;
   // Arac kanal adlari: On, Sag, Arka, Sol (PWA: Ön, Sağ, Arka, Sol)
   s = s.replace(/\bOn\b/g, 'Ön').replace(/\bSag\b/g, 'Sağ');
@@ -1125,6 +1129,10 @@ function renderStatus(){
     $('#stWifi').textContent='—'; $('#stNet').textContent='—';
     $('#stSleep').textContent='—';
     $('#stUp').textContent='—'; $('#stSentry').textContent='—';
+    const kb0 = $('#keepAwakeBtn');
+    if(kb0) kb0.textContent = 'Uyku engelle (aç/kapat)';
+    const kh0 = $('#keepAwakeHint');
+    if(kh0) kh0.textContent = 'Uyku engeli durumu bekleniyor…';
     $('#stSoc').textContent='—'; $('#stAux').textContent='—';
     $('#stRange').textContent='—'; $('#stMob').textContent='—';
     $('#stPark').textContent='—'; $('#stApark').textContent='—';
@@ -1153,6 +1161,18 @@ function renderStatus(){
   $('#stSleep').textContent = (o.dsGap > 0) ? fmtUp(o.dsGap) : 'yok';
   $('#stUp').textContent = fmtUp(o.up);
   $('#stSentry').textContent = o.sentry ? 'açık' : 'kapalı';
+  {
+    const kOn = !!o.kaOn;
+    const kb = $('#keepAwakeBtn');
+    if(kb) kb.textContent = kOn ? 'Uyku engeli: AÇIK (kapat)' : 'Uyku engelle (aç/kapat)';
+    const kh = $('#keepAwakeHint');
+    if(kh){
+      const ago = (o.kaAgo != null && o.kaAgo >= 0) ? (' · son deneme ' + fmtAge(o.kaAgo) + ' önce') : '';
+      kh.textContent = kOn
+        ? ('Uyku engeli açık · AP: ' + (o.kaAp || '—') + ' · HAL: ' + (o.kaHal || '—') + ago)
+        : ('Uyku engeli kapalı' + ago + '. Açınca AP hold ve BYD HAL keep-awake denenir; 12V akü düşerse otomatik kapanır.');
+    }
+  }
 
   // mobil sebeket
   const mob = (o.mob && o.mob < 0) ? (o.mob + ' dBm') : '';
@@ -1581,6 +1601,28 @@ $('#sleepDiagBtn').onclick = async () => {
   }
 };
 
+$('#keepAwakeBtn').onclick = async () => {
+  const btn = $('#keepAwakeBtn');
+  const h = $('#keepAwakeHint');
+  const st = latestStatus();
+  const on = !(st && st.kaOn);
+  btn.disabled = true;
+  try{
+    await sendCmd({cmd:'uykuengel', on});
+    if(h) h.textContent = on
+      ? 'Uyku engelleme açma isteği gönderildi; sonuç UYKU ENGEL bildirimi ve DURUM ile gelir.'
+      : 'Uyku engellemeyi kapatma isteği gönderildi; sonuç UYKU ENGEL bildirimi ve DURUM ile gelir.';
+    const box = $('#diagBox');
+    if(box){ box.style.display = 'block'; box.textContent = '[UYKU ENGEL] istek gönderildi, yanıt bekleniyor…'; }
+    diagWaitUntil = Date.now() + 30000;
+    setTimeout(() => poll(), 1500);
+  }catch(err){
+    if(h) h.textContent = 'Gönderilemedi: ' + err.message;
+  }finally{
+    setTimeout(() => { btn.disabled = false; }, 5000);
+  }
+};
+
 let diagWaitUntil = 0;
 
 function handleAck(o){
@@ -1670,7 +1712,7 @@ function addItem(o){
       if(rh) rh.textContent = 'Araç güncelleme: ' + o.message;
     }
   }
-  if((o.title === 'HAL' || o.title === 'ADBTANI' || o.title === 'UYKU TANISI') && o.message){
+  if((o.title === 'HAL' || o.title === 'ADBTANI' || o.title === 'UYKU TANISI' || o.title === 'UYKU ENGEL') && o.message){
     const box = $('#diagBox');
     if(box){ box.style.display='block'; box.textContent = '[' + o.title + '] ' + o.message; }
     diagWaitUntil = 0;
@@ -1694,7 +1736,7 @@ function addItem(o){
     // hassas ayrintilar gosterilmez; yalnizca "uygulamayi ac" denir.
     const sensitive = o.title === 'BYD' || o.title === 'KURULUM' || o.title === 'TEMIZLENDI'
       || o.title === 'TANI' || o.title === 'HAL' || o.title === 'ADBTANI'
-      || o.title === 'UYKU TANISI' || o.title === 'UYKU RAPORU' || !!o.attachment;
+      || o.title === 'UYKU TANISI' || o.title === 'UYKU RAPORU' || o.title === 'UYKU ENGEL' || !!o.attachment;
     if(!isStatus && document.hidden){
       bumpAppBadge();
     }

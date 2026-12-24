@@ -63,6 +63,8 @@ public class KeepAliveService extends Service {
         ControlLoop.start(this);
         // Uyku/uyanma ve surec yeniden baslamasi kaydi (suspend mi, reboot mu, oldurulme mi).
         SleepWatch.start(this);
+        // Kullanici isterse aracin derin uykuya girmesini engellemeye calisir (AP hold + HAL).
+        KeepAwake.start(this);
         registerScreenWatcher();
         Trace.log(this, "keep", "servis basladi pid=" + android.os.Process.myPid()
                 + " uptime=" + (android.os.SystemClock.elapsedRealtime() / 1000) + "sn"

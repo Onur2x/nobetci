@@ -474,6 +474,31 @@ public final class ControlLoop {
             }).start();
             accepted(c, cmd, cid);
             return;
+        } else if ("uykuengel".equals(cmd)) {
+            // PWA'dan uyku engelleme: on=true acar (AP hold + HAL keep-awake), false birakir.
+            // KeepAwake gercek Context kullanir; izin taklidi yoktur. Sonuc ozeti UYKU ENGEL
+            // olarak telefona gider (setEnabled icinde), ACK ise tamamlaninca gonderilir.
+            final boolean kaOn = cj.optBoolean("on", true);
+            final Context kc = c;
+            new Thread(() -> {
+                String res;
+                boolean okRes;
+                try {
+                    res = KeepAwake.setEnabled(kc, kaOn);
+                    okRes = res != null && !res.startsWith("hata:");
+                } catch (Throwable kt) {
+                    res = "hata: " + kt.getClass().getSimpleName();
+                    okRes = false;
+                    try {
+                        Ntfy.sendRaw(server(kc), topic(kc), "UYKU ENGEL", res);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                finishAsync(kc, "uykuengel", cid, okRes, okRes ? "" : Diag.clean(res));
+                sendStatus();
+            }, "uykuengel").start();
+            accepted(c, cmd, cid);
+            return;
         } else if ("byd".equals(cmd)) {
             // BYD bulut API: locate / lock / unlock / climate_on / climate_off / find_car / vin
             final String action = cj.optString("action", "");

@@ -1,5 +1,6 @@
 package io.burkay.kesif;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -33,6 +34,23 @@ public class UpdaterTest {
         assertFalse(Updater.signaturesMatch(PKG, new String[]{SIG_A}, null, new String[]{SIG_A}));
         assertFalse(Updater.signaturesMatch(PKG, new String[]{null}, PKG, new String[]{SIG_A}));
         assertFalse(Updater.signaturesMatch(null, new String[]{SIG_A}, PKG, new String[]{SIG_A}));
+    }
+
+    @Test
+    public void releaseVersionParsedFromBodyAndComparedBeforeDownload() {
+        assertEquals(29969127, Updater.releaseVc(
+                "Surum: 1.0.29969127\nSurum kodu (versionCode): 29969127\n"));
+        assertEquals(29969127, Updater.releaseVc("Sürüm: 1.0.29969127"));
+        assertEquals(0, Updater.releaseVc("Surum yok\n"));
+        assertEquals(0, Updater.releaseVc(""));
+        assertEquals(0, Updater.releaseVc(null));
+
+        assertFalse("ayni surum: indirme yok", Updater.shouldDownload(29969127, 29969127));
+        assertFalse("kurulu daha yeni: indirme yok", Updater.shouldDownload(29969128, 29969127));
+        assertTrue("yayin yeni", Updater.shouldDownload(29969127, 29969128));
+        assertTrue("yayin notunda surum yoksa indirip versionCode'a bakilir",
+                Updater.shouldDownload(29969127, 0));
+        assertTrue("kurulu surum bilinmiyorsa dene", Updater.shouldDownload(0, 29969127));
     }
 
     @Test

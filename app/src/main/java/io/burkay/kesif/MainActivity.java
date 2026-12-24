@@ -224,9 +224,26 @@ public class MainActivity extends Activity {
     }
 
     private void loadMap() {
+        boolean bad = false;
+        boolean[] seen = new boolean[6];
         for (int i = 0; i < TILE_COUNT; i++) {
             map[i] = prefs.getInt("map_" + i, DEFAULT_MAP[i]);
-            if (map[i] < 1 || map[i] > 5) map[i] = DEFAULT_MAP[i];
+            if (map[i] < 1 || map[i] > 5) {
+                bad = true;
+                map[i] = DEFAULT_MAP[i];
+                continue;
+            }
+            if (map[i] <= 4) {
+                // Ayni kanal iki kameraya atanirsa PWA'da ayni yon iki kez gorunur
+                // ve diger yon (or. Arka) kaybolur; gecersizse varsayilana don.
+                if (seen[map[i]]) bad = true;
+                else seen[map[i]] = true;
+            }
+        }
+        if (bad) {
+            System.arraycopy(DEFAULT_MAP, 0, map, 0, TILE_COUNT);
+            saveMap();
+            Trace.log(this, "kamera", "kanal eslemesi gecersiz/cift; varsayilan: " + map[0] + "," + map[1] + "," + map[2] + "," + map[3]);
         }
     }
 

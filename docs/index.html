@@ -166,10 +166,11 @@
     100%{box-shadow:0 0 0 0 rgba(255,79,94,0)}}
   .cam.sel .lbl{color:var(--accent)}
   .cam.sel .camdot{outline:2px solid var(--accent);outline-offset:2px}
-  .cam.front{left:50%;top:10%}
-  .cam.rear{left:50%;top:90%}
-  .cam.left{left:10%;top:50%}
-  .cam.right{left:90%;top:50%}
+  /* Daire kenarlarinda buton etiketleri (ozellikle alt "Arka") kirpilmasin */
+  .cam.front{left:50%;top:16%}
+  .cam.rear{left:50%;top:84%}
+  .cam.left{left:16%;top:50%}
+  .cam.right{left:84%;top:50%}
 
   .filterBar{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted);margin-top:12px}
   .filterBar .chip{background:rgba(22,35,58,.7);border:1px solid var(--line);border-radius:999px;padding:5px 12px;
@@ -682,7 +683,7 @@ let timer = null;
 let allItems = [];
 let selectedCam = null;
 
-const DEF_SERVER = 'https://ntfy.envs.net';
+const DEF_SERVER = 'https://ntfy.adminforge.de';
 const DEF_TOPIC = 'nobetci-brky-8k3v7q';
 
 function VIB(n){ try{ if(navigator.vibrate) navigator.vibrate(n || 10); }catch(e){} }
@@ -943,20 +944,34 @@ $('#liveFilter').onclick = () => {
 $('#liveImg').onclick = () => { if(liveLast && liveLast.attachment) openImg(liveLast.attachment.url); };
 $('#liveBox').onclick = e => { if(e.target === $('#liveBox')) closeLive(true); };
 
+// Arac kanal adlari (On, Sag, Arka, Sol) ile PWA adlarini (Ön, Sağ, Arka, Sol)
+// kanonik tek ada cevirir; serbest metinde yanlis eslesme yapmaz.
+const CAM_TOKENS = {'on':'Ön', 'ön':'Ön', 'sag':'Sağ', 'sağ':'Sağ', 'arka':'Arka', 'sol':'Sol'};
+function camCanon(tok){
+  const k = String(tok || '').trim().replace(/[.,;:!?()]+$/, '').toLowerCase();
+  return CAM_TOKENS[k] || null;
+}
 function camOf(it){
-  let s = ((it.message||'') + ' ' + (it.title||''));
-  if(it.title === 'TANI') return null;
-  if(it.title === 'UYKU TANISI' || it.title === 'UYKU RAPORU' || it.title === 'UYKU'
-     || it.title === 'HAL RAPORU' || it.title === 'TANI LOG' || it.title === 'HAL'
-     || it.title === 'GUNCELLEME' || it.title === 'UYKU ENGEL') return null;
+  const title = String(it.title || '');
+  const msg = String(it.message || '');
+  if(title === 'TANI') return null;
+  if(title === 'UYKU TANISI' || title === 'UYKU RAPORU' || title === 'UYKU'
+     || title === 'HAL RAPORU' || title === 'TANI LOG' || title === 'HAL'
+     || title === 'GUNCELLEME' || title === 'UYKU ENGEL') return null;
+  const s = msg + ' ' + title;
   if(s.indexOf('"t":"st"') !== -1) return null;
-  // Arac kanal adlari: On, Sag, Arka, Sol (PWA: Ön, Sağ, Arka, Sol)
-  s = s.replace(/\bOn\b/g, 'Ön').replace(/\bSag\b/g, 'Sağ');
-  const m = s.match(/cam=([^\s|]+)/);
-  if(m) return m[1];
-  for(const c of CAMS) if(s.includes(c + ' kamer')) return c;
-  for(const c of CAMS) if(s.indexOf(c) === 0) return c;
-  for(const c of CAMS) if(s.includes(c)) return c;
+  // 1) Aracin acikca yazdigi cam= alani (en guvenilir; or. "| cam=Arka |")
+  const m = s.match(/(?:^|[\s|,;])cam=([^\s|,;)]+)/);
+  if(m){ const c = camCanon(m[1]); if(c) return c; }
+  // 2) Baslik ilk kelimesi: "Arka hareket", "Sag canli", "On" ...
+  const c1 = camCanon(title.trim().split(/\s+/)[0]);
+  if(c1) return c1;
+  // 3) Mesaj "Arka | ..." bicimindeyse
+  const m2 = msg.match(/^\s*([A-Za-zÇĞİÖŞÜçğıöşü]+)\s*\|/);
+  if(m2){ const c = camCanon(m2[1]); if(c) return c; }
+  // 4) "Arka kamerada ..." ifadesi (tam kelime; ek/başka kelime içinde aramaz)
+  const m3 = s.match(/(?:^|[^A-Za-zÇĞİÖŞÜçğıöşü])(On|Sag|Arka|Sol)\s+kamer/);
+  if(m3){ const c = camCanon(m3[1]); if(c) return c; }
   return null;
 }
 
@@ -1066,10 +1081,11 @@ function renderVersions(o){
       + (relLatest.ver ? ' · sürüm ' + relLatest.ver + ' · ' + fmtVerDate(relLatest.ver) : ' · sürüm bilgisi yok (eski yayın)');
     if(curVc && relLatest.vc){
       l3 = curVc >= relLatest.vc
-        ? 'Durum: araçtaki uygulama GÜNCEL (' + relLatest.tag + ').'
+        ? 'Durum: araçtaki uygulama GÜNCEL (' + relLatest.tag + '). Güncelleme gerekmiyor.'
         : 'Durum: araçtaki uygulama ESKİ — Güncelle düğmesi ' + relLatest.tag + ' sürümünü indirir.';
     } else if(curVc){
-      l3 = 'Durum: yayının sürümü bilinmiyor, kurulu ' + cur + ' ile karşılaştırılamadı.';
+      // Yayında sürüm satırı yoksa (eski yayın) güncelleme gönderme; güncel kabul et.
+      l3 = 'Durum: araçtaki uygulama GÜNCEL (yayında yeni sürüm bilgisi yok; güncelleme gerekmiyor).';
     } else {
       l3 = 'Durum: —';
     }
@@ -1470,8 +1486,23 @@ $('#recBtn').onclick = async () => {
   }
 };
 
+// Araç güncel mi? (kurulu sürüm >= yayındaki sürüm ya da yayında sürüm bilgisi yok)
+// Yayın sorgusu hatalıysa/henüz gelmediyse false -> elle güncelleme denenebilir kalır.
+function vehicleUpToDate(o){
+  const curVc = verVc(o && o.ver);
+  if(!relLatest || relLatest.err || !curVc) return false;
+  return !relLatest.vc || curVc >= relLatest.vc;
+}
 $('#updBtn').onclick = async () => {
   const btn = $('#updBtn');
+  const st = latestStatus();
+  if(vehicleUpToDate(st)){
+    $('#recHint').textContent = 'Araç güncel (' + (st && st.ver ? 'kurulu ' + st.ver : 'son sürüm')
+      + (relLatest && relLatest.vc ? ', yayındaki ' + relLatest.ver : '')
+      + '). Yeni sürüm olmadığı için güncelleme komutu gönderilmedi.';
+    fetchLatestRelease(true).catch(() => {});
+    return;
+  }
   btn.disabled = true;
   try{
     await sendCmd({cmd:'update'});

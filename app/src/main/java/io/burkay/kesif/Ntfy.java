@@ -13,9 +13,12 @@ public final class Ntfy {
 
     /** Sabit varsayilanlar: arac uygulamasi ve cep PWA ayni degerleri kullanir.
      *  ntfy.sh tarayicidan (Origin baslikli) POST/PUT isteklerini 403 ile engelliyor;
-     *  bu yuzden PWA komutlari icin CORS'a acik public ntfy sunucusu kullanilir. */
-    public static final String DEFAULT_SERVER = "https://ntfy.envs.net";
+     *  bu yuzden PWA komutlari icin CORS'a acik public ntfy sunucusu kullanilir.
+     *  envs.net yanit vermedigi icin adminforge.de'ye gecildi (health/POST/PUT/poll/stream
+     *  + CORS Access-Control-Allow-Origin: * ayrica dogrulandi). */
+    public static final String DEFAULT_SERVER = "https://ntfy.adminforge.de";
     public static final String LEGACY_SERVER = "https://ntfy.sh";
+    public static final String LEGACY_ENVS = "https://ntfy.envs.net";
     public static final String DEFAULT_TOPIC = "nobetci-brky-8k3v7q";
 
     private final String server;
@@ -31,9 +34,12 @@ public final class Ntfy {
         String v = s.trim();
         if (!v.startsWith("http")) v = "https://" + v;
         while (v.endsWith("/")) v = v.substring(0, v.length() - 1);
-        // Eski varsayilan ntfy.sh kayitliysa yeni sunucuya tasi.
+        // Eski varsayilanlar (ntfy.sh ve erisilemeyen ntfy.envs.net) kayitliysa yeni sunucuya tasi.
         String low = v.toLowerCase(java.util.Locale.US);
-        if (low.equals("https://ntfy.sh") || low.equals("http://ntfy.sh")) return DEFAULT_SERVER;
+        if (low.equals("https://ntfy.sh") || low.equals("http://ntfy.sh")
+                || low.equals("https://ntfy.envs.net") || low.equals("http://ntfy.envs.net")) {
+            return DEFAULT_SERVER;
+        }
         return v;
     }
 

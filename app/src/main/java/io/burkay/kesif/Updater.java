@@ -70,6 +70,14 @@ public final class Updater {
                 step(logCb, "Surum kontrol ediliyor...");
                 JSONObject rel = getJson(API);
                 String tag = rel.optString("tag_name", "");
+                String body = rel.optString("body", "");
+                int relVc = releaseVc(body);
+                int curVc = installedVersionCode(c);
+                if (!shouldDownload(curVc, relVc)) {
+                    step(logCb, "Guncel (kurulu " + curVc + ", yayindaki " + relVc
+                            + ") - yeni surum yok, indirme yapilmadi");
+                    return;
+                }
                 String url = null;
                 long size = 0;
                 JSONArray assets = rel.optJSONArray("assets");
@@ -104,13 +112,13 @@ public final class Updater {
                     return;
                 }
                 int newVc = apkVersionCode(c, out);
-                int curVc = installedVersionCode(c);
+                curVc = installedVersionCode(c);
                 if (newVc <= 0) {
                     step(logCb, "APK okunamadi");
                     return;
                 }
                 if (newVc <= curVc) {
-                    step(logCb, "Guncel (kurulu " + curVc + ", yeni " + newVc + ")");
+                    step(logCb, "Guncel (kurulu " + curVc + ", yeni " + newVc + ") - yeni surum yok");
                     return;
                 }
                 step(logCb, "Kuruluyor: " + curVc + " -> " + newVc);
@@ -193,6 +201,31 @@ public final class Updater {
             if (curSigs[i] == null || !curSigs[i].equals(arcSigs[i])) return false;
         }
         return true;
+    }
+
+    /**
+     * Yayin notundaki "Surum: 1.0.X" satirindan versionCode cikarir; satir yoksa 0.
+     * (Saf, testli. Surum satiri olmayan eski yayinlarda indirme + APK versionCode
+     * karsilastirmasi devreye girer.)
+     */
+    static int releaseVc(String body) {
+        if (body == null) return 0;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("S[u\\u00fc]r[u\\u00fc]m\\s*:\\s*1\\.0\\.(\\d+)",
+                        java.util.regex.Pattern.CASE_INSENSITIVE)
+                .matcher(body);
+        if (!m.find()) return 0;
+        try {
+            return Integer.parseInt(m.group(1));
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    /** Yayindaki surum kurulu surumden yeni mi? Surum bilgisi yoksa indirme yolunu ac (true). */
+    static boolean shouldDownload(int curVc, int relVc) {
+        if (relVc <= 0 || curVc <= 0) return true;
+        return relVc > curVc;
     }
 
     /** Guncelleme adresi yalnizca HTTPS olabilir (saf, testli). */

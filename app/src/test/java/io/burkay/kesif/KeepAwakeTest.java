@@ -84,6 +84,16 @@ public class KeepAwakeTest {
     }
 
     @Test
+    public void activeOnlyWhenApOrHalReallyHeld() {
+        assertTrue(KeepAwake.activeFrom("OK", ""));
+        assertTrue(KeepAwake.activeFrom("yok", "pwr"));
+        assertTrue(KeepAwake.activeFrom("ADB yok", "sp,pano"));
+        assertFalse(KeepAwake.activeFrom("yok", ""));
+        assertFalse(KeepAwake.activeFrom("ADB yok", null));
+        assertFalse(KeepAwake.activeFrom(null, "  "));
+    }
+
+    @Test
     public void condenseCollapsesWhitespaceAndCaps() {
         assertEquals("a b c", KeepAwake.condense("a\r\n  b\tc"));
         StringBuilder big = new StringBuilder();

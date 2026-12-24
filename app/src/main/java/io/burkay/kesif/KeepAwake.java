@@ -105,6 +105,17 @@ public final class KeepAwake {
                 .getBoolean(PREF_ON, false);
     }
 
+    /** En az bir yol (AP hold veya HAL) gercekten tutuldu mu? (ACK dogrulugu icin) */
+    public static boolean isActive(Context c) {
+        if (c == null) return false;
+        SharedPreferences pr = c.getSharedPreferences(P, Context.MODE_PRIVATE);
+        return activeFrom(pr.getString(PREF_AP, AP_NO), pr.getString(PREF_HELD, ""));
+    }
+
+    static boolean activeFrom(String ap, String held) {
+        return AP_OK.equals(ap) || (held != null && !held.trim().isEmpty());
+    }
+
     /** Dongu turu: acikken tazele, kapaliyken bir kez birak. */
     static synchronized void tick(Context c) {
         SharedPreferences pr = c.getSharedPreferences(P, Context.MODE_PRIVATE);

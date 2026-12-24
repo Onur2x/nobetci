@@ -39,7 +39,7 @@ function makeSandbox() {
     setTimeout: () => 0,
     setInterval: () => 0,
     poll: () => {},
-    server: () => 'https://ntfy.envs.net',
+    server: () => 'https://ntfy.adminforge.de',
     topic: () => 'ornek-konu',
     localStorage: {
       getItem: k => (store.has(k) ? store.get(k) : null),
@@ -185,7 +185,7 @@ test('basarili gonderimde imzali govde yollar, kuyruk bosalir, bilgi verilir', a
   await s.t.flushQueue();
   assert.equal(s.requests.length, 2);
   for (const r of s.requests) {
-    assert.equal(r.url, 'https://ntfy.envs.net/ornek-konu-c');
+    assert.equal(r.url, 'https://ntfy.adminforge.de/ornek-konu-c');
     const b = JSON.parse(r.opts.body);
     const msg = b.ts + '|' + b.nonce + '|' + s.t.cmdCanon(b);
     const expect = nodeCrypto.createHmac('sha256', key).update(msg).digest('hex');

@@ -485,7 +485,9 @@ public final class ControlLoop {
                 boolean okRes;
                 try {
                     res = KeepAwake.setEnabled(kc, kaOn);
-                    okRes = res != null && !res.startsWith("hata:");
+                    // ACK yalniz en az bir yol gercekten tutulduysa "ok"; ozet her durumda gider.
+                    // (12V korumasi otomatik kapattiysa isActive false olur -> ACK hata + ayrinti.)
+                    okRes = kaOn ? KeepAwake.isActive(kc) : res != null && !res.startsWith("hata:");
                 } catch (Throwable kt) {
                     res = "hata: " + kt.getClass().getSimpleName();
                     okRes = false;

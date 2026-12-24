@@ -52,7 +52,7 @@ durum (ayrıntılı kanıt ve kalan riskler: `docs/PLAN3_RAPORU.md`).
   tarayıcıyı veya cihazı korumaz. PWA anahtarı `localStorage`'da tutulur
   (tarayıcı mimarisi gereği); XSS/cihaz ele geçirilmesi halinde anahtar
   okunabilir. Telefon PIN'i yalnız arayüz kilididir, komut yetkisi sağlamaz.
-- **ntfy konusu kimlik doğrulama değildir:** Mesajlar ntfy sunucusunda (`https://ntfy.envs.net`)
+- **ntfy konusu kimlik doğrulama değildir:** Mesajlar ntfy sunucusunda (`https://ntfy.adminforge.de`)
   şifresiz taşınır; konu adını bilen okuyabilir/yazabilir. HMAC yazmayı
   engeller (imza doğrulanır) ancak **okumayı engellemez**: konum, BYD yanıtı,
   tanı, kamera görüntüsü/video URL'si, ACK ve cihaz kimliği aynı halka açık

@@ -65,5 +65,30 @@ public class KeepAwakeTest {
         assertEquals(782237711, KeepAwake.FEAT_SENTRY_ENTER_D4);
         assertEquals(782237728, KeepAwake.FEAT_SENTRY_STATE_D4);
         assertEquals("android.hardware.bydauto.power.BYDAutoPowerDevice", KeepAwake.POWER_CLS);
+        assertEquals(1306529812, KeepAwake.FEAT_PANO_WORK);
+        assertEquals("android.hardware.bydauto.BYDAutoDeviceManager", KeepAwake.MGR_CLS);
+    }
+
+    @Test
+    public void markerOfNamesAdbFailureReason() {
+        assertEquals("BAD_LIST", KeepAwake.markerOf("BEFORE=foo nobetci\nBAD_LIST\n"));
+        assertEquals("BAD_STATE", KeepAwake.markerOf("BEFORE=foo\nBAD_STATE\n"));
+        assertEquals("BAD_STATE_CHECK", KeepAwake.markerOf("BAD_STATE_CHECK\n"));
+        assertEquals("BAD_TOKEN", KeepAwake.markerOf("AFTER=foo\nBAD_TOKEN\n"));
+        assertEquals("APPLIED", KeepAwake.markerOf("BEFORE=\nAFTER=foo nobetci\nAPPLIED\n"));
+        assertEquals("Permission denied", KeepAwake.markerOf("setprop: Permission denied\n"));
+        assertEquals("ayrinti", KeepAwake.markerOf("BEFORE=x\nAFTER=x\n"));
+        assertEquals("", KeepAwake.markerOf(""));
+        assertEquals("", KeepAwake.markerOf(null));
+        assertEquals("kisa cikti", KeepAwake.markerOf("kisa cikti"));
+    }
+
+    @Test
+    public void condenseCollapsesWhitespaceAndCaps() {
+        assertEquals("a b c", KeepAwake.condense("a\r\n  b\tc"));
+        StringBuilder big = new StringBuilder();
+        for (int i = 0; i < 300; i++) big.append('x');
+        assertEquals(220, KeepAwake.condense(big.toString()).length());
+        assertEquals("", KeepAwake.condense(null));
     }
 }

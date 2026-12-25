@@ -363,7 +363,9 @@ public final class AdbHelper {
         for (String h : ips) sb.append(h).append(' ');
         sb.append("| portlar: ");
         java.util.List<Integer> ps = listeningPorts();
-        if (ps.isEmpty()) sb.append("(okunamadi) ");
+        // Android 10'da /proc/net/tcp uygulamalara kapali olabilir; bu adbd'nin
+        // kapali oldugu anlamina gelmez. Asil olcut asagidaki 5555 TCP denemesidir.
+        if (ps.isEmpty()) sb.append("(okunamadi; Android 10'da normal) ");
         for (int p : ps) sb.append(p).append(' ');
         return sb.toString().trim();
     }
@@ -582,9 +584,11 @@ public final class AdbHelper {
             StringBuilder sb = new StringBuilder("ADB YOK: ");
             sb.append(lastAdbStatus).append('\n');
             if (!DeviceInfo.adbPortOpen()) {
-                sb.append("adbd 5555 kapali: TestTools > 'Wireless adb debug switch' ")
-                        .append("acilmali.\nTestTools sifresi IMEI'den uretilir ")
-                        .append("(electro.app.br/usb, IMEI son 6 hane).\n");
+                sb.append("adbd 5555 KAPALI: arac ekraninda TestTools > ")
+                        .append("'Wireless adb debug switch' acilmali ")
+                        .append("(reboot'tan sonra kapanabilir).\n")
+                        .append("TestTools sifresi: IMEI son 6 hane (Cihaz bilgisi) ")
+                        .append("veya master BYD6125F.\n");
             }
             sb.append(probeInfo(c));
             return sb.toString();
@@ -641,9 +645,16 @@ public final class AdbHelper {
         AdbClient cl = conn(c);
         String rep;
         if (cl == null) {
-            rep = SleepDiag.collect(null, null) + "\nson baglanti durumu: " + lastAdbStatus
-                    + "\n--- UYGULAMA UYKU GUNLUGU ---\n" + SleepWatch.summary(c)
-                    + "\nbaglanti: yok";
+            StringBuilder nb = new StringBuilder(SleepDiag.collect(null, null));
+            nb.append("\nson baglanti durumu: ").append(lastAdbStatus);
+            if (!DeviceInfo.adbPortOpen()) {
+                nb.append("\nNOT: adbd 5555 KAPALI (dinlemiyor). Arac ekraninda TestTools > ")
+                        .append("'Wireless adb debug switch' acilmali (reboot'tan sonra kapanabilir). ")
+                        .append("TestTools sifresi: ").append(DeviceInfo.testToolsPasswordHint(c));
+            }
+            nb.append("\n--- UYGULAMA UYKU GUNLUGU ---\n").append(SleepWatch.summary(c))
+                    .append("\nbaglanti: yok");
+            rep = nb.toString();
         } else {
             final String[] boot = {null};
             SleepDiag.Shell sh = cmd -> {

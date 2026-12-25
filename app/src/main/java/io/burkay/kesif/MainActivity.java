@@ -1427,6 +1427,26 @@ public class MainActivity extends Activity {
      * "Her zaman izin ver" + Onayla'dir.
      */
     private void adbOneTap() {
+        if (!DeviceInfo.adbPortOpen()) {
+            // adbd 5555 dinlemiyorsa izin penceresi hic cikmaz; once araçtaki
+            // TestTools ekranindan "Wireless adb debug switch" acilmali
+            // (reboot'tan sonra kapanabiliyor).
+            String opened = BydDevTools.openAdbSettings(this);
+            setStatus("ADB kapali: TestTools > 'Wireless adb debug switch' acilmali");
+            new AlertDialog.Builder(this)
+                    .setTitle("ADB kapalı (adbd 5555 dinlemiyor)")
+                    .setMessage("ADB izin penceresi çıkması için önce araçta ADB açık olmalı.\n\n"
+                            + "1) Açılan TestTools ekranında şifreyi gir: "
+                            + DeviceInfo.testToolsPasswordHint(this) + "\n"
+                            + "2) 'Wireless adb debug switch' seçeneğini AÇ\n"
+                            + "3) Bu uygulamaya dönüp 'ADB bağla + kur (tek tuş)' düğmesine tekrar bas\n"
+                            + "4) Araç ekranındaki 'Her zaman izin ver' + Onayla'ya bas\n\n"
+                            + "Bu anahtar her araç yeniden başlamasında kapanabilir; "
+                            + "ADB açıkken bu adım gerekmez.\n\nEkran: " + opened)
+                    .setPositiveButton("Tamam", null)
+                    .show();
+            return;
+        }
         Toast.makeText(this, "Araç ekraninda 'Her zaman izin ver' + Onayla'ya basin", Toast.LENGTH_LONG).show();
         runAdb("ADB araniyor; araç ekranindaki izin penceresini onaylayin...", "ADB kurulum",
                 () -> AdbHelper.setup(this));

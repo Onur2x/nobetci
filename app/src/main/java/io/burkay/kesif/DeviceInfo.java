@@ -77,6 +77,18 @@ public final class DeviceInfo {
         return false;
     }
 
+    /**
+     * BYD TestTools sifresi: IMEI'nin son 6 hanesi; okunamazsa bilinen master
+     * sifre. Kullaniciya ekranda gosterilecek kisa ipucu.
+     */
+    public static String testToolsPasswordHint(Context c) {
+        String imei = imei(c);
+        if (imei != null && imei.length() >= 6) {
+            return imei.substring(imei.length() - 6) + " (veya BYD6125F)";
+        }
+        return "BYD6125F (IMEI okunamadi)";
+    }
+
     /** Ekranda gosterilecek ozet. */
     public static String summary(Context c) {
         StringBuilder sb = new StringBuilder();

@@ -309,8 +309,12 @@ public final class KeepAwake {
             apOk = false;
             String st = AdbHelper.lastStatus();
             boolean wait = st != null && (st.contains("onay") || st.contains("izin"));
+            // Neden kisa ozete yazilsin: adbd 5555 reboot sonrasi kapanabiliyor;
+            // ozet "ap=ADB yok(adbd kapali; TestTools > Wireless adb debug switch)" desin.
+            String why = DeviceInfo.adbPortOpen() ? condense(st)
+                    : "adbd 5555 kapali; TestTools > Wireless adb debug switch";
             pr.edit().putString(PREF_AP, wait ? AP_NO_APPROVAL : AP_NO_ADB)
-                    .putString(PREF_AP_OUT, condense(st)).apply();
+                    .putString(PREF_AP_OUT, wait ? condense(st) : why).apply();
             return;
         }
         // ADB gercekten calisiyor: uyku engelleme icin yardimciyi kalici ac

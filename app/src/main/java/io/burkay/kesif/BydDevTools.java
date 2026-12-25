@@ -79,6 +79,35 @@ public final class BydDevTools {
         return "Hicbir ayar ekrani acilamadi:\n" + log;
     }
 
+    /**
+     * "Diğer uygulamaların üzerinde göster" (Display over other apps) listesini açar.
+     * USB hata ayıklama onay penceresi açıkken başka bir uygulama ekranı kaplıyorsa
+     * Android "Bir uygulama bir izin isteğinin anlaşılmasını engellediğinden, Ayarlar
+     * yanıtınızı doğrulayamıyor" der ve İzin Ver dokunuşu geçmez; o uygulama bu
+     * listeden kapatılmalıdır.
+     */
+    public static String openOverlaySettings(Context c) {
+        String uyari = "Diğer uygulamaların üzerinde göster:\n"
+                + "Listede AÇIK olan overlay uygulamasını (ekran yansıtma, balon, yardımcı, "
+                + "navigasyon vb.) kapatın; Nobetci bu izni kullanmaz.\n"
+                + "Sonra 'ADB bağla + kur (tek tuş)' düğmesine tekrar basın.\n\n";
+        try {
+            Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+            return uyari + "Overlay ayarları açıldı.";
+        } catch (Throwable ignored) {
+        }
+        try {
+            Intent i = new Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+            return uyari + "Uygulama ayarları açıldı (Diğer uygulamaların üzerinde göster'e girin).";
+        } catch (Throwable ignored) {
+        }
+        return uyari + "Overlay ayarları açılamadı; Ayarlar > Uygulamalar > Özel erişim'den bakın.";
+    }
+
     /** BYD otomatik baslatma yonetimi paketi (engelleme listesi, anahtarlar ters). */
     public static final String AUTOSTART_PKG = "com.byd.appstartmanagement";
 

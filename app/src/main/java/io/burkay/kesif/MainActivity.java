@@ -1443,6 +1443,12 @@ public class MainActivity extends Activity {
                             + "'Debug mode when USB is connected' seçeneklerini AÇ\n"
                             + "4) Bu uygulamaya dönüp 'ADB bağla + kur (tek tuş)' düğmesine tekrar bas\n"
                             + "5) Araç ekranındaki 'Her zaman izin ver' + Onayla'ya bas\n\n"
+                            + "ÖNEMLİ: İzin ekranında 'Bir uygulama bir izin isteğinin "
+                            + "anlaşılmasını engellediğinden, Ayarlar yanıtınızı doğrulayamıyor' "
+                            + "yazıyorsa ekranda başka bir uygulama (overlay/balon/ekran yansıtma) "
+                            + "açık demektir. ADB düğmesine uzun basıp 'Diğer uygulamaların "
+                            + "üzerinde göster ayarını aç' deyin, listede AÇIK olan uygulamayı "
+                            + "kapatıp izin penceresini tekrar deneyin.\n\n"
                             + "Bu anahtar her araç yeniden başlamasında kapanabilir; "
                             + "ADB açıkken bu adım gerekmez.\n\nEkran: " + opened)
                     .setPositiveButton("Tamam", null)
@@ -1461,6 +1467,7 @@ public class MainActivity extends Activity {
         list.add("Baglan + kur (ADB)");
         list.add("Tum adresleri test et (tani)");
         list.add("ADB ayarlarini ac (TestTools)");
+        list.add("Diger uygulamalarin uzerinde goster ayari (ADB izni reddedilirse)");
         list.add("Cihaz bilgisi (IMEI / ulke kodu)");
         list.add("ADB tani (bagliyken)");
         list.add("Uyku tanisi (bagliyken)");
@@ -1484,6 +1491,10 @@ public class MainActivity extends Activity {
                     } else if (choice.startsWith("ADB ayarlarini")) {
                         setStatus("ADB ayarlari aciliyor...");
                         showText("ADB ayarlari", BydDevTools.openAdbSettings(this));
+                    } else if (choice.startsWith("Diger uygulamalarin")) {
+                        String r = BydDevTools.openOverlaySettings(this);
+                        setStatus(r.replace('\n', ' '));
+                        showText("Overlay ayarlari", r);
                     } else if (choice.startsWith("Cihaz bilgisi")) {
                         showText("Cihaz bilgisi", DeviceInfo.summary(this));
                     } else if (choice.startsWith("ADB tani")) {

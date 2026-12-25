@@ -587,8 +587,10 @@ public final class AdbHelper {
                 sb.append("adbd 5555 KAPALI: arac ekraninda TestTools > ")
                         .append("'Wireless adb debug switch' acilmali ")
                         .append("(reboot'tan sonra kapanabilir).\n")
-                        .append("TestTools sifresi: IMEI son 6 hane (Cihaz bilgisi) ")
-                        .append("veya master BYD6125F.\n");
+                        .append("TestTools sifresi IMEI son 6 hane DEGILDIR: ")
+                        .append("telefondan electro.app.br/usb > SIFRE URETICI'ye ")
+                        .append("IMEI son 6 hane girip cikan sifreyi araca yaz ")
+                        .append("(USB kurulum sifresi ayri: BYD6125F).\n");
             }
             sb.append(probeInfo(c));
             return sb.toString();
@@ -650,7 +652,9 @@ public final class AdbHelper {
             if (!DeviceInfo.adbPortOpen()) {
                 nb.append("\nNOT: adbd 5555 KAPALI (dinlemiyor). Arac ekraninda TestTools > ")
                         .append("'Wireless adb debug switch' acilmali (reboot'tan sonra kapanabilir). ")
-                        .append("TestTools sifresi: ").append(DeviceInfo.testToolsPasswordHint(c));
+                        .append("TestTools sifresi (IMEI son 6 hane DEGIL, electro.app.br/usb > "
+                                + "SIFRE URETICI): ")
+                        .append(DeviceInfo.testToolsPasswordHint(c));
             }
             nb.append("\n--- UYGULAMA UYKU GUNLUGU ---\n").append(SleepWatch.summary(c))
                     .append("\nbaglanti: yok");

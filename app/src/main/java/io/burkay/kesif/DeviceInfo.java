@@ -78,15 +78,20 @@ public final class DeviceInfo {
     }
 
     /**
-     * BYD TestTools sifresi: IMEI'nin son 6 hanesi; okunamazsa bilinen master
-     * sifre. Kullaniciya ekranda gosterilecek kisa ipucu.
+     * BYD TestTools/ADB dogrulama ekrani sifresi IMEI'nin son 6 hanesi DEGILDIR:
+     * electro.app.br/usb sayfasindaki SIFRE URETICI'ye IMEI son 6 hanesi girilerek
+     * uretilir (uretim orada yapilir; bu uygulama sifre uretmez). BYD6125F yalnizca
+     * USB kurulum sifresidir. Kullaniciya ekranda gosterilecek kisa ipucu.
      */
     public static String testToolsPasswordHint(Context c) {
         String imei = imei(c);
         if (imei != null && imei.length() >= 6) {
-            return imei.substring(imei.length() - 6) + " (veya BYD6125F)";
+            return "son 6 hane " + imei.substring(imei.length() - 6)
+                    + " (bu rakamlar sifre DEGIL; electro.app.br/usb > SIFRE URETICI'ye "
+                    + "girip cikan sifreyi araca yaz)";
         }
-        return "BYD6125F (IMEI okunamadi)";
+        return "electro.app.br/usb > SIFRE URETICI (IMEI son 6 hane gerekir; "
+                + "IMEI: Cihaz bilgisi)";
     }
 
     /** Ekranda gosterilecek ozet. */

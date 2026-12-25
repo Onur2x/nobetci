@@ -1436,11 +1436,13 @@ public class MainActivity extends Activity {
             new AlertDialog.Builder(this)
                     .setTitle("ADB kapalı (adbd 5555 dinlemiyor)")
                     .setMessage("ADB izin penceresi çıkması için önce araçta ADB açık olmalı.\n\n"
-                            + "1) Açılan TestTools ekranında şifreyi gir: "
-                            + DeviceInfo.testToolsPasswordHint(this) + "\n"
-                            + "2) 'Wireless adb debug switch' seçeneğini AÇ\n"
-                            + "3) Bu uygulamaya dönüp 'ADB bağla + kur (tek tuş)' düğmesine tekrar bas\n"
-                            + "4) Araç ekranındaki 'Her zaman izin ver' + Onayla'ya bas\n\n"
+                            + "1) TestTools şifresi: " + DeviceInfo.testToolsPasswordHint(this) + "\n"
+                            + "2) Çıkan şifreyi araç ekranındaki doğrulama ekranına yaz, "
+                            + "gri (Çin karakterli) düğmeye bas; TestTools açılır\n"
+                            + "3) TestTools'ta 'Wireless adb debug switch' ve "
+                            + "'Debug mode when USB is connected' seçeneklerini AÇ\n"
+                            + "4) Bu uygulamaya dönüp 'ADB bağla + kur (tek tuş)' düğmesine tekrar bas\n"
+                            + "5) Araç ekranındaki 'Her zaman izin ver' + Onayla'ya bas\n\n"
                             + "Bu anahtar her araç yeniden başlamasında kapanabilir; "
                             + "ADB açıkken bu adım gerekmez.\n\nEkran: " + opened)
                     .setPositiveButton("Tamam", null)

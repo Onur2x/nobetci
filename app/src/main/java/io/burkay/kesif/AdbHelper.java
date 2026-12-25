@@ -28,15 +28,45 @@ public final class AdbHelper {
      * duraklatilir; kullanici menuden "Baglan + kur (ADB)" deyince temizlenir.
      */
     static final String PREF_HOLD = "adb_hold";
+    /** Onay penceresi beklenmeye baslandigi an (hold suresi icin). */
+    static final String PREF_HOLD_MS = "adb_hold_ms";
+    /**
+     * Onay beklenirken arka plan denemeleri bu sure boyunca duraklatilir; sure
+     * dolunca bir kez yeniden denenir (kullanici araç ekraninda onaylamis olabilir).
+     * Boylece hold sonsuza kadar kalip ADB yolunu kilitlemez.
+     */
+    static final long HOLD_RETRY_MS = 10 * 60 * 1000L;
 
     static boolean onHold(Context c) {
         android.content.SharedPreferences p = prefs(c);
-        return p != null && p.getBoolean(PREF_HOLD, false);
+        if (p == null || !p.getBoolean(PREF_HOLD, false)) return false;
+        long ms = p.getLong(PREF_HOLD_MS, 0L);
+        if (ms > 0L && System.currentTimeMillis() - ms >= HOLD_RETRY_MS) return false;
+        return true;
+    }
+
+    /** Kalan hold suresi (ms); hold yoksa 0. */
+    static long holdRemainingMs(Context c) {
+        android.content.SharedPreferences p = prefs(c);
+        if (p == null || !p.getBoolean(PREF_HOLD, false)) return 0L;
+        long ms = p.getLong(PREF_HOLD_MS, 0L);
+        if (ms <= 0L) return HOLD_RETRY_MS;
+        long left = HOLD_RETRY_MS - (System.currentTimeMillis() - ms);
+        return Math.max(0L, left);
     }
 
     static void setHold(Context c, boolean hold) {
         android.content.SharedPreferences p = prefs(c);
-        if (p != null) p.edit().putBoolean(PREF_HOLD, hold).apply();
+        if (p == null) return;
+        if (hold) p.edit().putBoolean(PREF_HOLD, true).putLong(PREF_HOLD_MS, System.currentTimeMillis()).apply();
+        else p.edit().putBoolean(PREF_HOLD, false).remove(PREF_HOLD_MS).apply();
+    }
+
+    /** Onay beklenirken bekleme nedenini kisa metinle dondurur. */
+    static String holdLabel(Context c) {
+        long left = holdRemainingMs(c);
+        if (!onHold(c)) return "";
+        return "onay bekleniyor (" + Math.max(1, left / 60000L) + "dk)";
     }
 
     private static AdbClient client;
@@ -142,6 +172,8 @@ public final class AdbHelper {
         if (cl.connect(key, host, port, timeoutMs)) {
             client = cl;
             lastAdbStatus = "bagli " + host + ":" + port;
+            // Onay bir kez verildiyse bekleyen hold bayatlamistir; temizle.
+            setHold(c, false);
             try {
                 android.content.SharedPreferences p = prefs(c);
                 if (p != null) p.edit().putString(PREF_ENDPOINT, host + ":" + port).apply();

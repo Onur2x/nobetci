@@ -44,6 +44,7 @@ public final class KeepAwake {
     static final String AP_OK = "OK";
     static final String AP_NO = "yok";
     static final String AP_NO_ADB = "ADB yok";
+    static final String AP_NO_APPROVAL = "ADB onay bekliyor";
 
     static final String POWER_CLS = "android.hardware.bydauto.power.BYDAutoPowerDevice";
     static final String[] SPECIAL_CLS = {
@@ -285,9 +286,17 @@ public final class KeepAwake {
         // Basarisizlikta daha uzun bekle (adres taramasi / onay penceresi tetiklememek icin).
         lastAdbTryMs = now + (AP_RETRY_MS - AP_CHECK_MS);
         boolean allowAdb = pr.getBoolean("adb_helper", false) || AP_OK.equals(pr.getString(PREF_AP, ""));
-        if (!allowAdb || AdbHelper.onHold(c)) {
+        if (!allowAdb) {
             apOk = false;
-            pr.edit().putString(PREF_AP, AP_NO_ADB).apply();
+            pr.edit().putString(PREF_AP, AP_NO_ADB).putString(PREF_AP_OUT, "adb_helper kapali").apply();
+            return;
+        }
+        if (AdbHelper.onHold(c)) {
+            // RSA onayi araç ekraninda bekleniyor: onay penceresini tekrarlamamak
+            // icin suresi dolana kadar bekle (AdbHelper.HOLD_RETRY_MS sonra yeniden dener).
+            apOk = false;
+            pr.edit().putString(PREF_AP, AP_NO_APPROVAL)
+                    .putString(PREF_AP_OUT, AdbHelper.holdLabel(c)).apply();
             return;
         }
         AdbClient cl;
@@ -298,8 +307,17 @@ public final class KeepAwake {
         }
         if (cl == null) {
             apOk = false;
-            pr.edit().putString(PREF_AP, AP_NO_ADB).apply();
+            String st = AdbHelper.lastStatus();
+            boolean wait = st != null && (st.contains("onay") || st.contains("izin"));
+            pr.edit().putString(PREF_AP, wait ? AP_NO_APPROVAL : AP_NO_ADB)
+                    .putString(PREF_AP_OUT, condense(st)).apply();
             return;
+        }
+        // ADB gercekten calisiyor: uyku engelleme icin yardimciyi kalici ac
+        // (watchdog servisi ayakta tutsun, boylece surec yeniden baslasa da yol acik kalsin).
+        if (!pr.getBoolean("adb_helper", false) || AdbHelper.onHold(c)) {
+            pr.edit().putBoolean("adb_helper", true).apply();
+            AdbHelperService.start(c);
         }
         lastAdbTryMs = System.currentTimeMillis();
         try {
@@ -424,16 +442,21 @@ public final class KeepAwake {
         }
     }
 
+    /**
+     * BYD HAL sonucu: yalniz 0 basaridir. Pozitif degerler de hata kodudur
+     * (Overdrive writeConfirmed yalniz code==0 kabul eder); void/cagri sonucu
+     * dogrulanamadigi icin "yanit yok" sayilir ve tutulmus sayilmaz.
+     */
     private static R rcResult(Object res) {
-        if (res == null) return new R(true, "OK");
+        if (res == null) return new R(false, "yanit yok");
         if (res instanceof Boolean) {
             return ((Boolean) res) ? new R(true, "OK") : new R(false, "false");
         }
         if (res instanceof Number) {
             int rc = ((Number) res).intValue();
-            return rc >= 0 ? new R(true, "OK") : new R(false, String.valueOf(rc));
+            return rc == 0 ? new R(true, "OK") : new R(false, rc > 0 ? "rc:" + rc : String.valueOf(rc));
         }
-        return new R(true, "OK");
+        return new R(false, "yanit yok");
     }
 
     private static int deviceType(Object dev, int fallback) {

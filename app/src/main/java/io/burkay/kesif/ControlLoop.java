@@ -123,12 +123,18 @@ public final class ControlLoop {
                     // Baglanti hatasi: geri cekilmeyi artir, logla.
                     SharedPreferences pr = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
                     pr.edit().putString("stream_last", "hata " + res).apply();
+                    // 5xx (ozellikle 504 gateway timeout) gecici olabilir; uzun
+                    // bekleme akisi dakikalarca kopuk tutmasin: en fazla 30 sn ara.
+                    boolean gateway = res < 0 || (res >= 500 && res < 600);
+                    if (gateway) backoff = Math.max(2, Math.min(backoff, 15));
+                    int maxBack = gateway ? 30 : 120;
                     Trace.log(c, "akis", "stream kapandi kod=" + res + " backoff=" + backoff + "sn");
                     if (!sleep(backoff * 1000L)) return;
-                    backoff = Math.min(backoff * 2, 120);
+                    backoff = Math.min(backoff * 2, maxBack);
                     continue;
                 }
-                if (System.currentTimeMillis() - startedAt > 60000L) backoff = 5;
+                // Akis normal kapandi (HTTP 200): geri cekilmeyi sifirla.
+                backoff = 5;
                 // akis kapandi (normal): yeni mesajlardan devam
                 sinceSec = System.currentTimeMillis() / 1000;
                 if (!sleep(3000)) return;

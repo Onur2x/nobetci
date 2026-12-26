@@ -80,6 +80,7 @@ public class MainActivity extends Activity {
     private Button nightBtn;
     private Button diskBtn;
     private Button korumaBtn;
+    private Button keepAwakeBtn;
     private Button aiBtn;
     private Button alarmBtn;
     private Button tabNobet;
@@ -142,6 +143,7 @@ public class MainActivity extends Activity {
         public void run() {
             if (started) checkLiveness();
             AppState.liveCams = liveCount();
+            updateKeepAwakeBtn();
             refreshTiles();
             ui.postDelayed(this, 4000);
         }
@@ -954,7 +956,7 @@ public class MainActivity extends Activity {
         colAyar.addView(adbBtn, block(0, 0, 0, 6));
         Button sleepBtn = Ui.button(this, "Uyku tanisi (tek tus, ADB)", 11.5f);
         colAyar.addView(sleepBtn, block(0, 0, 0, 6));
-        Button keepAwakeBtn = Ui.button(this, "Uyku engelle (ac/kapat)", 11.5f);
+        keepAwakeBtn = Ui.button(this, "Uyku engelleme", 11.5f);
         colAyar.addView(keepAwakeBtn, block(0, 0, 0, 6));
         Button autostartBtn = Ui.button(this, "BYD Auto-start ekrani (OFF olmali)", 11.5f);
         colAyar.addView(autostartBtn, block(0, 0, 0, 6));
@@ -1058,12 +1060,7 @@ public class MainActivity extends Activity {
         adbBtn.setOnClickListener(v -> adbOneTap());
         sleepBtn.setOnClickListener(v -> runAdb("Uyku tanisi toplaniyor (ADB)...", "Uyku tanisi",
                 () -> AdbHelper.sleepDiag(this), AdbHelper.sleepDiagFile(this)));
-        keepAwakeBtn.setOnClickListener(v -> runAdb("Uyku engelleme degistiriliyor...", "Uyku engelle", () -> {
-            boolean want = !KeepAwake.isEnabled(this);
-            String r = KeepAwake.setEnabled(this, want);
-            ControlLoop.sendStatusAsync(this);
-            return r;
-        }));
+        keepAwakeBtn.setOnClickListener(v -> keepAwakeTap());
         keepAwakeBtn.setOnLongClickListener(v -> {
             showText("Uyku engelleme", "Durum: " + (KeepAwake.isEnabled(this) ? "ACIK" : "kapali")
                     + "\n" + KeepAwake.summary(this));
@@ -1403,6 +1400,40 @@ public class MainActivity extends Activity {
         Ui.setToggle(korumaBtn, this, on, Ui.GOOD);
     }
 
+    private void updateKeepAwakeBtn() {
+        if (keepAwakeBtn == null) return;
+        boolean on = KeepAwake.isEnabled(this);
+        keepAwakeBtn.setText(on ? "Uyku engelleme: ACIK (kapatmak icin bas)" : "Uyku engelleme: kapali (acmak icin bas)");
+        Ui.setToggle(keepAwakeBtn, this, on, Ui.GOOD);
+    }
+
+    /**
+     * Uyku engelleme dugmesi. Kapaliyken tek basista acar (ADB baglaninca
+     * zaten otomatik acilir). Acikken kazara kapatmamak icin onay sorar:
+     * kullanici ekranda "kapali" gorup basinca ters etki olmaz.
+     */
+    private void keepAwakeTap() {
+        if (!KeepAwake.isEnabled(this)) {
+            applyKeepAwake(true);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Uyku engelleme AÇIK")
+                .setMessage("Şu an açık. Kapatmak istiyor musun?\n\n" + KeepAwake.summary(this))
+                .setPositiveButton("Kapat", (d, w) -> applyKeepAwake(false))
+                .setNegativeButton("Vazgeç", null)
+                .show();
+    }
+
+    private void applyKeepAwake(boolean on) {
+        runAdb(on ? "Uyku engelleme aciliyor..." : "Uyku engelleme kapatiliyor...", "Uyku engelle", () -> {
+            String r = KeepAwake.setEnabled(this, on);
+            runOnUiThread(this::updateKeepAwakeBtn);
+            ControlLoop.sendStatusAsync(this);
+            return r;
+        });
+    }
+
     private void bindOne(int tile) {
         TextureView tv = views[tile];
         if (tv == null || !tv.isAvailable()) return;
@@ -1567,12 +1598,7 @@ public class MainActivity extends Activity {
                         runAdb("Uyku tanisi toplaniyor (ADB)...", "Uyku tanisi",
                                 () -> AdbHelper.sleepDiag(this), AdbHelper.sleepDiagFile(this));
                     } else if (choice.startsWith("Uyku engelle")) {
-                        runAdb("Uyku engelleme degistiriliyor...", "Uyku engelle", () -> {
-                            boolean want = !KeepAwake.isEnabled(this);
-                            String r = KeepAwake.setEnabled(this, want);
-                            ControlLoop.sendStatusAsync(this);
-                            return r;
-                        });
+                        keepAwakeTap();
                     } else if (choice.startsWith("BYD Auto-start")) {
                         String r = BydDevTools.openAutoStart(this);
                         setStatus(r.replace('\n', ' '));
@@ -2473,6 +2499,7 @@ public class MainActivity extends Activity {
         setAlarmBtnLook();
         setAkuBtnLook();
         setNightBtnLook();
+        updateKeepAwakeBtn();
         if (autoParkBtn != null) setAutoParkBtnLook();
         // Koruma penceresi acikken ust uste pencere acmamak icin onu bekle.
         if (!protDialogShowing) askBatteryExemptionIfNeeded();

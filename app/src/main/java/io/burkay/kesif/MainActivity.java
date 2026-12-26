@@ -1509,8 +1509,11 @@ public class MainActivity extends Activity {
                 setStatus(c0 == null ? "TestTools şifresi alınamadı"
                         : "TestTools şifresi hazır: " + c0 + (copied ? " (panoda)" : ""));
                 if (c0 == null) {
-                    Toast.makeText(this, "TestTools şifresi alınamadı (internet/IMEI). 'Kodu yenile'yi dene.",
+                    Trace.log(this, "oto", "TestTools sifresi alinamadi: " + OtoTestTools.lastError);
+                    Toast.makeText(this, "TestTools şifresi alınamadı: " + OtoTestTools.lastError,
                             Toast.LENGTH_LONG).show();
+                } else {
+                    Trace.log(this, "oto", "TestTools sifresi alindi (" + c0 + ")");
                 }
             });
         }, "oto-code").start();

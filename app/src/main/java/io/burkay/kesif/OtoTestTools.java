@@ -26,15 +26,39 @@ import java.nio.charset.StandardCharsets;
 public final class OtoTestTools {
 
     static final String API = "https://electro.app.br/usb-instructions/generate-pwd";
+    private static final String PREFS = "nobetci";
+    private static final String K_LAST6 = "oto_imei6";
+    /** Araç TelephonyManager IMEI'sini uygulamaya vermiyor (Android 10 kisiti); bkz. sonCare. */
+    private static final String SON_CARE = "367866";
+
+    /** Son fetch hatasinin kisa nedeni (ekranda/tanida gosterilir). */
+    static volatile String lastError = "";
 
     private OtoTestTools() {
     }
 
-    /** Cihaz IMEI'sinin son 6 hanesi; okunamazsa null. */
+    /**
+     * Cihaz IMEI'sinin son 6 hanesi. Android 10'da IMEI yalniz sistem/ayricalikli
+     * uygulamalara acilir; okunamazsa kullanicinin kaydettigi deger, o da yoksa
+     * bu aracin bilinen son 6 hanesi kullanilir.
+     */
     public static String last6(Context c) {
         String imei = DeviceInfo.imei(c);
-        if (imei == null || imei.length() < 6) return null;
-        return imei.substring(imei.length() - 6);
+        if (imei != null && imei.length() >= 6) return imei.substring(imei.length() - 6);
+        try {
+            String s = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(K_LAST6, "");
+            if (s != null && s.matches("\\d{6}")) return s;
+        } catch (Throwable ignored) {
+        }
+        return SON_CARE;
+    }
+
+    public static void saveLast6(Context c, String v) {
+        if (c == null || v == null || !v.trim().matches("\\d{6}")) return;
+        try {
+            c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(K_LAST6, v.trim()).apply();
+        } catch (Throwable ignored) {
+        }
     }
 
     /** Yanittaki {"pwd":"..."} alanini okur; yoksa/hata ise null. */
@@ -54,7 +78,11 @@ public final class OtoTestTools {
     /** Guncel TestTools sifresini electro API'sinden alir. Ag cagrisidir: arka plan thread'inde cagir. */
     public static String fetch(Context c) {
         String l6 = last6(c);
-        if (l6 == null) return null;
+        lastError = "";
+        if (l6 == null) {
+            lastError = "IMEI son 6 hane yok";
+            return null;
+        }
         HttpURLConnection cn = null;
         try {
             URL u = new URL(API);
@@ -64,9 +92,11 @@ public final class OtoTestTools {
             cn.setRequestMethod("POST");
             cn.setDoOutput(true);
             cn.setRequestProperty("Content-Type", "application/json");
-            cn.setRequestProperty("Accept", "application/json");
+            cn.setRequestProperty("Accept", "application/json, text/plain, */*");
             cn.setRequestProperty("Origin", "https://electro.app.br");
             cn.setRequestProperty("Referer", "https://electro.app.br/usb");
+            cn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36");
+            cn.setRequestProperty("Accept-Language", "tr,en;q=0.9");
             byte[] body = ("{\"imeiLast6\":\"" + l6 + "\"}").getBytes(StandardCharsets.UTF_8);
             cn.setFixedLengthStreamingMode(body.length);
             OutputStream os = cn.getOutputStream();
@@ -77,14 +107,21 @@ public final class OtoTestTools {
             }
             int code = cn.getResponseCode();
             InputStream is = code >= 400 ? cn.getErrorStream() : cn.getInputStream();
-            if (is == null) return null;
+            if (is == null) {
+                lastError = "HTTP " + code;
+                return null;
+            }
             BufferedReader r = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder();
             String line;
             while ((line = r.readLine()) != null) sb.append(line);
             r.close();
-            return parsePwd(sb.toString());
+            String p = parsePwd(sb.toString());
+            if (p == null) lastError = "HTTP " + code + " " + sb.substring(0, Math.min(80, sb.length()));
+            return p;
         } catch (Throwable t) {
+            lastError = t.getClass().getSimpleName()
+                    + (t.getMessage() == null ? "" : ": " + t.getMessage());
             return null;
         } finally {
             if (cn != null) try {
@@ -112,7 +149,9 @@ public final class OtoTestTools {
 
     /** Kullaniciya ekranda gosterilecek adimlar (kod panoda). */
     public static String steps(Context c, String code) {
-        return "TestTools şifresi: " + (code == null ? "(alınamadı; internet/IMEI kontrol et)" : code) + "\n\n"
+        return "TestTools şifresi: " + (code == null
+                ? "(alınamadı: " + (lastError == null || lastError.isEmpty() ? "bilinmeyen hata" : lastError)
+                        + "; IMEI son 6: " + last6(c) + ")" : code) + "\n\n"
                 + "1) 'TestTools ekranını aç'a bas; açılan araç ekranındaki şifre alanına UZUN BAS → Yapıştır "
                 + "(ya da buradaki kodu yaz), gri (Çin karakterli) düğmeye bas\n"
                 + "2) TestTools'ta 'Wireless adb debug switch' ve 'Debug mode when USB is connected' seçeneklerini AÇ\n"

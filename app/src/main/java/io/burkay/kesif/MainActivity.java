@@ -1428,36 +1428,71 @@ public class MainActivity extends Activity {
      */
     private void adbOneTap() {
         if (!DeviceInfo.adbPortOpen()) {
-            // adbd 5555 dinlemiyorsa izin penceresi hic cikmaz; once araçtaki
-            // TestTools ekranindan "Wireless adb debug switch" acilmali
-            // (reboot'tan sonra kapanabiliyor).
-            String opened = BydDevTools.openAdbSettings(this);
-            setStatus("ADB kapali: TestTools > 'Wireless adb debug switch' acilmali");
-            new AlertDialog.Builder(this)
-                    .setTitle("ADB kapalı (adbd 5555 dinlemiyor)")
-                    .setMessage("ADB izin penceresi çıkması için önce araçta ADB açık olmalı.\n\n"
-                            + "1) TestTools şifresi: " + DeviceInfo.testToolsPasswordHint(this) + "\n"
-                            + "2) Çıkan şifreyi araç ekranındaki doğrulama ekranına yaz, "
-                            + "gri (Çin karakterli) düğmeye bas; TestTools açılır\n"
-                            + "3) TestTools'ta 'Wireless adb debug switch' ve "
-                            + "'Debug mode when USB is connected' seçeneklerini AÇ\n"
-                            + "4) Bu uygulamaya dönüp 'ADB bağla + kur (tek tuş)' düğmesine tekrar bas\n"
-                            + "5) Araç ekranındaki 'Her zaman izin ver' + Onayla'ya bas\n\n"
-                            + "ÖNEMLİ: İzin ekranında 'Bir uygulama bir izin isteğinin "
-                            + "anlaşılmasını engellediğinden, Ayarlar yanıtınızı doğrulayamıyor' "
-                            + "yazıyorsa ekranda başka bir uygulama (overlay/balon/ekran yansıtma) "
-                            + "açık demektir. ADB düğmesine uzun basıp 'Diğer uygulamaların "
-                            + "üzerinde göster ayarını aç' deyin, listede AÇIK olan uygulamayı "
-                            + "kapatıp izin penceresini tekrar deneyin.\n\n"
-                            + "Bu anahtar her araç yeniden başlamasında kapanabilir; "
-                            + "ADB açıkken bu adım gerekmez.\n\nEkran: " + opened)
-                    .setPositiveButton("Tamam", null)
-                    .show();
+            // adbd 5555 dinlemiyorsa izin penceresi hic cikmaz; once TestTools'ta
+            // "Wireless adb debug switch" acilmali. Sifreyi uygulama kendisi alir
+            // (electro.app.br SIFRE URETICI ~saatlik degisiyor), panoya kopyalar.
+            otoTestToolsDialog();
             return;
         }
         Toast.makeText(this, "Araç ekraninda 'Her zaman izin ver' + Onayla'ya basin", Toast.LENGTH_LONG).show();
         runAdb("ADB araniyor; araç ekranindaki izin penceresini onaylayin...", "ADB kurulum",
                 () -> AdbHelper.setup(this));
+    }
+
+    /** ADB kapalıyken: güncel TestTools şifresini kendisi alır, panoya kopyalar, ekranı açar. */
+    private void otoTestToolsDialog() {
+        setStatus("TestTools şifresi alınıyor...");
+        final String[] code = {null};
+        final AlertDialog[] dlg = new AlertDialog[1];
+        dlg[0] = new AlertDialog.Builder(this)
+                .setTitle("ADB kapalı — Oto TestTools")
+                .setMessage("TestTools şifresi alınıyor (electro.app.br)...")
+                .setPositiveButton("TestTools ekranını aç", null)
+                .setNeutralButton("Kodu yenile", null)
+                .setNegativeButton("Kapat", null)
+                .create();
+        dlg[0].show();
+        dlg[0].getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (code[0] == null) {
+                Toast.makeText(this, "Şifre henüz gelmedi; 'Kodu yenile'ye bas", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            OtoTestTools.copy(this, code[0]);
+            dlg[0].dismiss();
+            String opened = BydDevTools.openAdbSettings(this);
+            setStatus("TestTools ekranı açıldı; şifre panoda: " + code[0]);
+            Toast.makeText(this, "Şifre panoda: " + code[0]
+                    + "\nAlana uzun bas → Yapıştır, sonra gri düğmeye bas", Toast.LENGTH_LONG).show();
+            Trace.log(this, "oto", "TestTools sifresi alindi (" + code[0] + "), ekran: " + opened);
+        });
+        dlg[0].getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            code[0] = null;
+            if (dlg[0].isShowing()) dlg[0].setMessage("TestTools şifresi alınıyor (electro.app.br)...");
+            setStatus("TestTools şifresi alınıyor...");
+            loadOtoCode(code, dlg);
+        });
+        loadOtoCode(code, dlg);
+    }
+
+    /** Oto TestTools şifresini arka planda alır; gelince diyaloğu günceller, panoya kopyalar. */
+    private void loadOtoCode(final String[] code, final AlertDialog[] dlg) {
+        new Thread(() -> {
+            final String c0 = OtoTestTools.fetch(this);
+            runOnUiThread(() -> {
+                code[0] = c0;
+                boolean showing = dlg[0] != null && dlg[0].isShowing();
+                boolean copied = showing && OtoTestTools.copy(this, c0);
+                if (showing) {
+                    dlg[0].setMessage((copied ? "Panoya kopyalandı.\n\n" : "") + OtoTestTools.steps(this, c0));
+                }
+                setStatus(c0 == null ? "TestTools şifresi alınamadı"
+                        : "TestTools şifresi hazır: " + c0 + (copied ? " (panoda)" : ""));
+                if (c0 == null) {
+                    Toast.makeText(this, "TestTools şifresi alınamadı (internet/IMEI). 'Kodu yenile'yi dene.",
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        }, "oto-code").start();
     }
 
     /** ADB dugmesi (uzun basma): ne yapmak istedigini sorar. */

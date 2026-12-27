@@ -82,13 +82,21 @@ public class AdbHelperService extends Service {
                             KeepAwake.autoEnable(app);
                         } catch (Throwable ignored) {
                         }
+                        try {
+                            AdbHelper.daemonEnsure(app, cl);
+                        } catch (Throwable ignored) {
+                        }
                     }
                     if (System.currentTimeMillis() - windowStart > 600000L) {
                         windowStart = System.currentTimeMillis();
                         attempts = 0;
                         // Her 10 dk penceresinde erisilebilirlik + pil muafiyetini tazele
-                        // (sistem ayarlari sifirlanmissa geri gelir).
+                        // (sistem ayarlari sifirlanmissa geri gelir) ve shell daemon'u denetle.
                         AdbHelper.enforceKeepAlive(cl);
+                        try {
+                            AdbHelper.daemonEnsure(app, cl);
+                        } catch (Throwable ignored) {
+                        }
                     }
                     if (!AdbHelper.mainRunning(cl) && attempts < 6) {
                         attempts++;

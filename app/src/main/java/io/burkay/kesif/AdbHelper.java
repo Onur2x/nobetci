@@ -1,6 +1,7 @@
 package io.burkay.kesif;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -582,6 +583,146 @@ public final class AdbHelper {
         }, "adb-setup").start();
     }
 
+    // ---------- Shell UID daemon (Asama 1) ----------
+    static final String DAEMON_SCRIPT = "/data/local/tmp/nobetci_daemon.sh";
+    static final String DAEMON_LOG = "/data/local/tmp/nobetci_daemon.log";
+
+    /** APK icindeki nobetci_daemon.sh betigini /data/local/tmp'ye birakir (shell uid). */
+    public static String daemonDeploy(Context c, AdbClient cl) {
+        if (c == null || cl == null) return "ADB yok";
+        try {
+            File tmp = new File(c.getCacheDir(), "nobetci_daemon.sh");
+            java.io.InputStream is = c.getAssets().open("nobetci_daemon.sh");
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            try {
+                byte[] b = new byte[4096];
+                int n;
+                while ((n = is.read(b)) > 0) bos.write(b, 0, n);
+            } finally {
+                try {
+                    is.close();
+                } catch (Throwable ignored) {
+                }
+            }
+            // Windows checkout CRLF uretirse sh "\\r" satir sonlarinda bozulur; LF'e cevir.
+            String script = new String(bos.toByteArray(), java.nio.charset.StandardCharsets.UTF_8)
+                    .replace("\r\n", "\n").replace('\r', '\n');
+            FileOutputStream fos = new FileOutputStream(tmp);
+            try {
+                fos.write(script.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            } finally {
+                fos.close();
+            }
+            if (!cl.push(tmp, DAEMON_SCRIPT, 30000)) return "script aktarilamadi";
+            cl.shell("chmod 755 " + DAEMON_SCRIPT, T);
+            return "ok";
+        } catch (Throwable t) {
+            return "hata: " + t.getClass().getSimpleName();
+        }
+    }
+
+    /** Betigi tazeler ve daemon'u tek kopya olarak baslatir (wrapper hemen doner). */
+    public static String daemonStart(Context c, AdbClient cl) {
+        if (cl == null) return "ADB yok";
+        String dep = daemonDeploy(c, cl);
+        if (!dep.startsWith("ok")) return "daemon baslatilamadi: " + dep;
+        String out = cl.shell("setsid sh " + DAEMON_SCRIPT + " start", 15000);
+        return out == null ? "yanit yok" : out.trim();
+    }
+
+    /** Kontrollu durdurma: stop isareti + SIGTERM. */
+    public static String daemonStop(AdbClient cl) {
+        if (cl == null) return "ADB yok";
+        String out = cl.shell("sh " + DAEMON_SCRIPT + " stop", 25000);
+        return out == null ? "yanit yok" : out.trim();
+    }
+
+    private static String daemonKv(String text, String key) {
+        if (text == null || key == null) return null;
+        String[] lines = text.split("\\r?\\n");
+        for (String l : lines) {
+            String t = l.trim();
+            if (t.startsWith(key + "=")) {
+                return t.substring(key.length() + 1).trim();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Daemon durumunu ADB shell uzerinden okur, prefs'e yazar (durum JSON'u icin)
+     * ve insan okur ozet dondurur.
+     */
+    public static String daemonQuery(Context c, AdbClient cl) {
+        if (c == null || cl == null) return "ADB yok";
+        String st = cl.shell("sh " + DAEMON_SCRIPT + " status 2>/dev/null", T);
+        String tail = cl.shell("tail -n 3 " + DAEMON_LOG + " 2>/dev/null", T);
+        boolean alive = st != null && st.contains("alive=1");
+        SharedPreferences pr = prefs(c);
+        if (pr != null) {
+            SharedPreferences.Editor e = pr.edit();
+            e.putBoolean("dm_alive", alive);
+            e.putString("dm_ver", daemonKv(st, "ver") == null ? "" : daemonKv(st, "ver"));
+            e.putString("dm_uid", daemonKv(st, "uid") == null ? "" : daemonKv(st, "uid"));
+            int pid = 0;
+            try {
+                pid = Integer.parseInt(daemonKv(st, "pid"));
+            } catch (Throwable ignored) {
+            }
+            e.putInt("dm_pid", pid);
+            long hb = 0;
+            try {
+                hb = Long.parseLong(daemonKv(st, "hb"));
+            } catch (Throwable ignored) {
+            }
+            e.putLong("dm_hb", hb);
+            long ep = 0;
+            try {
+                ep = Long.parseLong(daemonKv(st, "epoch"));
+            } catch (Throwable ignored) {
+            }
+            e.putLong("dm_epoch_ms", ep);
+            e.putLong("dm_query_ms", System.currentTimeMillis());
+            String t = tail == null ? "" : tail.trim().replace('\n', ' ');
+            e.putString("dm_tail", Diag.clean(t.length() > 220 ? t.substring(t.length() - 220) : t));
+            e.apply();
+        }
+        StringBuilder sb = new StringBuilder();
+        if (alive) {
+            sb.append("Shell daemon CALISIYOR: pid=").append(daemonKv(st, "pid"))
+                    .append(" uid=").append(daemonKv(st, "uid"))
+                    .append(" hb=").append(daemonKv(st, "hb"))
+                    .append(" up=").append(daemonKv(st, "up")).append("s")
+                    .append(" ver=").append(daemonKv(st, "ver"));
+        } else {
+            sb.append("Shell daemon KAPALI (veya durum okunamadi)");
+        }
+        if (tail != null && !tail.trim().isEmpty()) {
+            sb.append("\nSon log:\n").append(tail.trim());
+        }
+        return sb.toString();
+    }
+
+    /** Daemon calismiyorsa betigi tazeler + baslatir, sonra durumu okur. */
+    public static String daemonEnsure(Context c, AdbClient cl) {
+        if (c == null || cl == null) return "ADB yok";
+        String st = null;
+        try {
+            st = cl.shell("sh " + DAEMON_SCRIPT + " status 2>/dev/null", T);
+        } catch (Throwable ignored) {
+        }
+        boolean alive = st != null && st.contains("alive=1");
+        if (!alive) {
+            String startOut = daemonStart(c, cl);
+            Trace.log(c, "daemon", "baslatma: " + startOut);
+            try {
+                Thread.sleep(1500);
+            } catch (InterruptedException ignored) {
+            }
+        }
+        return daemonQuery(c, cl);
+    }
+
     /** Tek tusla tum kurulum: ADB + erisilebilirlik + izleyici. */
     public static String setup(Context c) {
         setHold(c, false);
@@ -609,6 +750,12 @@ public final class AdbHelper {
             KeepAwake.autoEnable(c);
         } catch (Throwable ignored) {
         }
+        String dm;
+        try {
+            dm = daemonEnsure(c, cl);
+        } catch (Throwable t) {
+            dm = "denenemedi";
+        }
         String ver = cl.shellLine("getprop ro.build.version.sdk", T);
         String stay = cl.shellLine("settings get global stay_on_while_plugged_in", T);
         Trace.log(c, "adb", "bagli " + cl.host() + ":" + cl.port()
@@ -618,7 +765,7 @@ public final class AdbHelper {
                 + " sdk=" + (ver == null ? "?" : ver)
                 + " erisilebilirlik=" + (acc ? "ACIK" : "kapali")
                 + " stay_on=" + (stay == null ? "?" : stay.trim())
-                + " izleyici=ACIK";
+                + " izleyici=ACIK\n" + dm;
     }
 
     /** Cihazda dogrulama icin ayrintili tani ciktisi. */

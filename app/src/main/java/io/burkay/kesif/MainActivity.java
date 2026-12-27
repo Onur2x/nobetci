@@ -1568,6 +1568,8 @@ public class MainActivity extends Activity {
         list.add("Uyku tanisi (bagliyken)");
         list.add("Uyku engelle (ac/kapat)");
         list.add("BYD Auto-start ekrani (OFF olmali)");
+        list.add("Shell daemon (baslat + durum)");
+        list.add("Shell daemon durdur");
         list.add("BYD HAL kesfi (salt okunur)");
         final java.io.File halFile = new java.io.File(AndroidHal.reportDir(this), "hal_discovery.json");
         if (halFile.isFile()) list.add("HAL raporunu log olarak telefona gonder");
@@ -1603,6 +1605,18 @@ public class MainActivity extends Activity {
                         String r = BydDevTools.openAutoStart(this);
                         setStatus(r.replace('\n', ' '));
                         showText("BYD Auto-start", r);
+                    } else if (choice.startsWith("Shell daemon durdur")) {
+                        runAdb("Shell daemon durduruluyor...", "Shell daemon", () -> {
+                            AdbClient cl = AdbHelper.conn(this);
+                            String r = AdbHelper.daemonStop(cl);
+                            String q = AdbHelper.daemonQuery(this, cl);
+                            return "Durdurma: " + r + "\n" + q;
+                        });
+                    } else if (choice.startsWith("Shell daemon")) {
+                        runAdb("Shell daemon denetleniyor...", "Shell daemon", () -> {
+                            AdbClient cl = AdbHelper.conn(this);
+                            return AdbHelper.daemonEnsure(this, cl);
+                        });
                     } else if (choice.startsWith("BYD HAL")) {
                         runAdb("BYD HAL kesfi (salt okunur)...", "BYD HAL kesfi",
                                 () -> AndroidHal.runAndSave(this), halFile);

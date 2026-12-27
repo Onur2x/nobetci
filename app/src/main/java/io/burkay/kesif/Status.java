@@ -124,6 +124,23 @@ public final class Status {
             String hs = pr.getString("hal_summary", "");
             int nl = hs.indexOf('\n');
             o.put("halRes", nl >= 0 ? hs.substring(0, nl) : hs);
+            // Dogrulama seviyesi: API kabulu fiziksel keep-awake sayilmaz.
+            o.put("kaLevel", KeepAwake.stateLevel(c));
+            // MCU uyandirma: komut kabulu != teyit (readback).
+            o.put("mcuState", Mcu.lastState());
+            o.put("mcuErr", Diag.clean(Mcu.lastError()));
+            long mcuTs = pr.getLong("mcu_ts", 0);
+            o.put("mcuAgo", mcuTs > 0 ? (now - mcuTs) / 1000 : -1);
+            // Watchdog alarm planlama / teslim telemetrisi.
+            o.put("wdRecvCnt", pr.getInt("wd_recv_cnt", 0));
+            long wdPlan = pr.getLong("wd_plan_ms", 0);
+            long wdRecv = pr.getLong("wd_recv_ms", 0);
+            o.put("wdPlanAgo", wdPlan > 0 ? (now - wdPlan) / 1000 : -1);
+            o.put("wdRecvAgo", wdRecv > 0 ? (now - wdRecv) / 1000 : -1);
+            o.put("wdLate", pr.getLong("wd_late_ms", -1));
+            o.put("wdSameBoot", pr.getBoolean("wd_same_boot", true));
+            o.put("wdPid", pr.getInt("wd_recv_pid", 0));
+            o.put("wdExact", pr.getBoolean("wd_plan_exact", false));
             o.put("ts", now / 1000);
             return o.toString();
         } catch (Throwable t) {

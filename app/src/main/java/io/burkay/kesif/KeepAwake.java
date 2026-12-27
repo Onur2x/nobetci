@@ -217,6 +217,25 @@ public final class KeepAwake {
         return sum;
     }
 
+    /**
+     * Gercek dogrulama seviyesi (API kabulu != fiziksel uyaniklik):
+     *  - AP_HOLD_READBACK: ADB setprop sonrasi STATE=ONLINE + token geri okundu
+     *  - REQUEST_ACCEPTED: yalniz HAL/manager cagrisi 0 (OK) dondu; AP'nin
+     *    suspend'e girip girmedigi kanitlanmadi
+     *  - NONE: hicbir yol yok
+     * SUSPEND_PREVENTION_PROVEN yalnizca ayri bir olcumle (uyaniklik sonrasi
+     * derin uyku suresi artmadi) isaretlenebilir; buradan uretilmez.
+     */
+    public static String stateLevel(Context c) {
+        if (c == null) return "NONE";
+        SharedPreferences pr = c.getSharedPreferences(P, Context.MODE_PRIVATE);
+        if (!pr.getBoolean(PREF_ON, false)) return "NONE";
+        if (AP_OK.equals(pr.getString(PREF_AP, AP_NO))) return "AP_HOLD_READBACK";
+        String hal = pr.getString(PREF_HAL, "");
+        if (hal != null && hal.contains("=OK")) return "REQUEST_ACCEPTED";
+        return "NONE";
+    }
+
     /** Kisa ozet (telefon/UI icin). */
     public static String summary(Context c) {
         SharedPreferences pr = c.getSharedPreferences(P, Context.MODE_PRIVATE);
@@ -224,7 +243,9 @@ public final class KeepAwake {
         String out = pr.getString(PREF_AP_OUT, "");
         String mk = markerOf(out);
         String hal = pr.getString(PREF_HAL, "yok");
-        return "ap=" + ap + (mk.isEmpty() ? "" : "(" + mk + ")") + " | hal=" + hal;
+        String lvl = stateLevel(c);
+        return "ap=" + ap + (mk.isEmpty() ? "" : "(" + mk + ")") + " | hal=" + hal
+                + " | seviye=" + lvl;
     }
 
     /** AP script ciktisindan kisa neden etiketi. */

@@ -64,7 +64,8 @@ public class AdbHelperService extends Service {
                 // arka planda deneme yapma (aracin uyarisini tekrarlamamak icin).
                 if (AdbHelper.onHold(app)) continue;
                 try {
-                    AdbClient cl = AdbHelper.conn(app);
+                    // Arka plan: RSA onay penceresi 2 dk bloke etmesin (connQuick).
+                    AdbClient cl = AdbHelper.connQuick(app);
                     if (cl == null) {
                         wasConnected = false;
                         consecFails++;
@@ -80,10 +81,6 @@ public class AdbHelperService extends Service {
                         wasConnected = true;
                         try {
                             KeepAwake.autoEnable(app);
-                        } catch (Throwable ignored) {
-                        }
-                        try {
-                            AdbHelper.daemonEnsure(app, cl);
                         } catch (Throwable ignored) {
                         }
                     }

@@ -38,6 +38,17 @@ public final class AdbHelper {
      */
     static final long HOLD_RETRY_MS = 10 * 60 * 1000L;
 
+    /** Durum JSON'u / tani icin ADB bekleme ve RSA otomasyon alanlari. */
+    static final String PREF_WAIT_REASON = "adb_wait_reason";
+    static final String PREF_PROMPT_DETECTED = "adb_prompt_detected";
+    static final String PREF_PROMPT_APPROVED = "adb_prompt_approved";
+    static final String PREF_PROMPT_PENDING = "adb_prompt_pending";
+    static final String PREF_DIAG_LOCAL = "diag_local_complete";
+    static final String PREF_DIAG_ADB = "diag_adb_complete";
+    static final String PREF_DIAG_ADB_PENDING = "diag_adb_pending";
+    static final String PREF_DIAG_ADB_START = "diag_adb_start_ms";
+    static final String DAEMON_ERR = "/data/local/tmp/nobetci_daemon.err";
+
     static boolean onHold(Context c) {
         android.content.SharedPreferences p = prefs(c);
         if (p == null || !p.getBoolean(PREF_HOLD, false)) return false;
@@ -70,10 +81,32 @@ public final class AdbHelper {
         return "onay bekleniyor (" + Math.max(1, left / 60000L) + "dk)";
     }
 
+    /** ADB'nin neden beklemede oldugunu kisa metinle dondurur (durum JSON'u icin). */
+    static String waitReason(Context c) {
+        if (onHold(c)) return holdLabel(c);
+        android.content.SharedPreferences p = prefs(c);
+        String w = p == null ? null : p.getString(PREF_WAIT_REASON, "");
+        if (w != null && !w.trim().isEmpty()) return w.trim();
+        if (lastAdbStatus != null && !lastAdbStatus.startsWith("bagli")) return lastAdbStatus;
+        return "";
+    }
+
+    static boolean promptDetected(Context c) {
+        android.content.SharedPreferences p = prefs(c);
+        return p != null && p.getBoolean(PREF_PROMPT_DETECTED, false);
+    }
+
+    static boolean promptApproved(Context c) {
+        android.content.SharedPreferences p = prefs(c);
+        return p != null && p.getBoolean(PREF_PROMPT_APPROVED, false);
+    }
+
     private static AdbClient client;
     private static volatile String lastAdbStatus = "baglanti yok";
     private static boolean pendingApproval;
     private static String bestStatus;
+    private static final java.util.concurrent.atomic.AtomicBoolean DIAG_ADB_RUNNING =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
 
     private AdbHelper() {
     }
@@ -104,7 +137,20 @@ public final class AdbHelper {
      * "Onay bekleniyor" durumunda diger adreslere gecilmez: aractaki onay
      * penceresi acik kalir, baska adresi taramak onu oldurur.
      */
-    public static synchronized AdbClient conn(Context c) {
+    public static AdbClient conn(Context c) {
+        return conn(c, AdbClient.APPROVAL_WAIT_MS);
+    }
+
+    /**
+     * Arka plan (servis / tani) icin: RSA onay penceresi acilirsa 2 dk beklemeden
+     * kisa surede "onay bekleniyor" durumuyla doner. Boylece servis, watchdog ve
+     * kontrol dongusu bloke olmaz.
+     */
+    public static AdbClient connQuick(Context c) {
+        return conn(c, AdbClient.APPROVAL_WAIT_QUICK_MS);
+    }
+
+    private static synchronized AdbClient conn(Context c, int approvalWaitMs) {
         if (client != null) {
             if (client.connected() && client.ping()) return client;
             client.close();
@@ -113,6 +159,7 @@ public final class AdbHelper {
         AdbKey key = AdbKey.get(c);
         if (key == null) {
             lastAdbStatus = "RSA anahtari uretilemedi";
+            setWaitReason(c, lastAdbStatus);
             return null;
         }
         pendingApproval = false;
@@ -126,9 +173,9 @@ public final class AdbHelper {
             int ci = cached.lastIndexOf(':');
             if (ci > 0) {
                 AdbClient cl = tryConnect(c, key, cached.substring(0, ci),
-                        cached.substring(ci + 1), 2500);
+                        cached.substring(ci + 1), 2500, approvalWaitMs);
                 if (cl != null) return cl;
-                if (pendingApproval) return finishFailed();
+                if (pendingApproval) return finishFailed(c);
             }
         }
 
@@ -136,17 +183,17 @@ public final class AdbHelper {
 
         // 2) Bilinen adresler x 5555 (bilinen tek gercek ADB portlari).
         for (String host : hs) {
-            AdbClient cl = tryConnect(c, key, host, "5555", 1500);
+            AdbClient cl = tryConnect(c, key, host, "5555", 1500, approvalWaitMs);
             if (cl != null) return cl;
-            if (pendingApproval) return finishFailed();
+            if (pendingApproval) return finishFailed(c);
         }
 
         // 3) Bilinen adresler x diger bilinen portlar.
         for (int port : new int[]{5556, 5557, 5558, 5037}) {
             for (String host : hs) {
-                AdbClient cl = tryConnect(c, key, host, String.valueOf(port), 1200);
+                AdbClient cl = tryConnect(c, key, host, String.valueOf(port), 1200, approvalWaitMs);
                 if (cl != null) return cl;
-                if (pendingApproval) return finishFailed();
+                if (pendingApproval) return finishFailed(c);
             }
         }
 
@@ -154,22 +201,29 @@ public final class AdbHelper {
         for (int port : listeningPorts()) {
             if (port == 5555 || (port >= 5556 && port <= 5558) || port == 5037) continue;
             for (String host : hs) {
-                AdbClient cl = tryConnect(c, key, host, String.valueOf(port), 800);
+                AdbClient cl = tryConnect(c, key, host, String.valueOf(port), 800, approvalWaitMs);
                 if (cl != null) return cl;
-                if (pendingApproval) return finishFailed();
+                if (pendingApproval) return finishFailed(c);
             }
         }
-        return finishFailed();
+        return finishFailed(c);
     }
 
-    private static AdbClient finishFailed() {
+    private static void setWaitReason(Context c, String reason) {
+        android.content.SharedPreferences p = prefs(c);
+        if (p != null) p.edit().putString(PREF_WAIT_REASON, reason == null ? "" : reason).apply();
+    }
+
+    private static AdbClient finishFailed(Context c) {
         if (bestStatus != null) lastAdbStatus = bestStatus;
+        setWaitReason(c, lastAdbStatus);
         return null;
     }
 
     /** Tek adres dener; basarirsa istemciyi ve adresi kaydeder. */
     private static AdbClient tryConnect(Context c, AdbKey key,
-                                        String host, String portStr, int timeoutMs) {
+                                        String host, String portStr, int timeoutMs,
+                                        int approvalWaitMs) {
         int port;
         try {
             port = Integer.parseInt(portStr.trim());
@@ -177,16 +231,26 @@ public final class AdbHelper {
             return null;
         }
         AdbClient cl = new AdbClient();
-        if (cl.connect(key, host, port, timeoutMs)) {
+        if (cl.connect(key, host, port, timeoutMs, approvalWaitMs)) {
             client = cl;
             lastAdbStatus = "bagli " + host + ":" + port;
             // Onay bir kez verildiyse bekleyen hold bayatlamistir; temizle.
             setHold(c, false);
             try {
                 android.content.SharedPreferences p = prefs(c);
-                if (p != null) p.edit().putString(PREF_ENDPOINT, host + ":" + port).apply();
+                if (p != null) {
+                    boolean wasPending = p.getBoolean(PREF_PROMPT_PENDING, false)
+                            || p.getBoolean(PREF_PROMPT_DETECTED, false);
+                    p.edit().putString(PREF_ENDPOINT, host + ":" + port)
+                            .putString(PREF_WAIT_REASON, "")
+                            .putBoolean(PREF_PROMPT_PENDING, false)
+                            .putBoolean(PREF_PROMPT_APPROVED,
+                                    wasPending || p.getBoolean(PREF_PROMPT_APPROVED, false))
+                            .apply();
+                }
             } catch (Throwable ignored) {
             }
+            maybeAdbDiagOnConnect(c);
             return cl;
         }
         String s = cl.status();
@@ -194,6 +258,13 @@ public final class AdbHelper {
         if (s != null && (s.contains("onay") || s.contains("izin"))) {
             pendingApproval = true;
             bestStatus = s + " (" + host + ":" + port + ")";
+            android.content.SharedPreferences p = prefs(c);
+            if (p != null) {
+                p.edit().putString(PREF_WAIT_REASON, bestStatus)
+                        .putBoolean(PREF_PROMPT_DETECTED, true)
+                        .putBoolean(PREF_PROMPT_APPROVED, false)
+                        .putBoolean(PREF_PROMPT_PENDING, true).apply();
+            }
             if (!onHold(c)) {
                 Trace.log(c, "adb", "onay bekleniyor; arka plan ADB denemeleri duraklatildi "
                         + "(menuden 'Baglan + kur (ADB)' ile yeniden denenir)");
@@ -203,6 +274,18 @@ public final class AdbHelper {
             bestStatus = s;
         }
         return null;
+    }
+
+    /** ADB baglantisi kurulduysa bekleyen arka plan uyku tanisini tamamla. */
+    private static void maybeAdbDiagOnConnect(Context c) {
+        try {
+            android.content.SharedPreferences p = prefs(c);
+            if (p == null || !p.getBoolean(PREF_DIAG_ADB_PENDING, false)) return;
+            long started = p.getLong(PREF_DIAG_ADB_START, 0L);
+            if (started <= 0L || System.currentTimeMillis() - started < 15000L) return;
+            sleepDiagAdbInBackground(c);
+        } catch (Throwable ignored) {
+        }
     }
 
     /** Denenecek adresler (aracin Wi-Fi IP'si, yerel IP'ler, loopback). */
@@ -653,52 +736,101 @@ public final class AdbHelper {
      * Daemon durumunu ADB shell uzerinden okur, prefs'e yazar (durum JSON'u icin)
      * ve insan okur ozet dondurur.
      */
+    private static String daemonKvAny(String text, String... keys) {
+        if (keys != null) {
+            for (String k : keys) {
+                String v = daemonKv(text, k);
+                if (v != null && !v.isEmpty()) return v;
+            }
+        }
+        return "";
+    }
+
+    private static long daemonLong(String text, String key, long def) {
+        try {
+            String v = daemonKv(text, key);
+            if (v != null && !v.isEmpty()) return Long.parseLong(v);
+        } catch (Throwable ignored) {
+        }
+        return def;
+    }
+
+    private static String clipTail(String raw, int max) {
+        String t = raw == null ? "" : raw.trim().replace('\n', ' ');
+        t = Diag.clean(t);
+        return t.length() > max ? t.substring(t.length() - max) : t;
+    }
+
+    /**
+     * Daemon durumunu ADB shell uzerinden okur, prefs'e yazar (durum JSON'u icin)
+     * ve insan okur ozet dondurur. Wrapper/PID/UID/heartbeat/cikis nedeni/restart
+     * sayaci ayri alanlar olarak saklanir; olum sonrasi .state/.err dosyalari
+     * silinmedigi icin son degerler kaybolmaz.
+     */
     public static String daemonQuery(Context c, AdbClient cl) {
         if (c == null || cl == null) return "ADB yok";
         String st = cl.shell("sh " + DAEMON_SCRIPT + " status 2>/dev/null", T);
         String tail = cl.shell("tail -n 3 " + DAEMON_LOG + " 2>/dev/null", T);
+        String errTail = cl.shell("tail -n 4 " + DAEMON_ERR + " 2>/dev/null", T);
         boolean alive = st != null && st.contains("alive=1");
+        String ver = daemonKvAny(st, "ver", "last_ver");
+        String uid = daemonKvAny(st, "uid", "last_uid");
+        int pid = (int) daemonLong(st, "pid", daemonLong(st, "last_pid", 0));
+        long hb = daemonLong(st, "hb", daemonLong(st, "last_hb", 0));
+        long ep = daemonLong(st, "epoch", daemonLong(st, "last_hb_epoch", 0));
+        int wpid = (int) daemonLong(st, "wrapper", daemonLong(st, "wrapper_pid", 0));
+        int exitCode = (int) daemonLong(st, "exit_code", -1);
+        String exitReason = daemonKvAny(st, "exit_reason");
+        int restarts = (int) daemonLong(st, "restarts", 0);
+        String lifeState = daemonKvAny(st, "life_state");
+        String apk = daemonKvAny(st, "apk");
+        long exitAt = daemonLong(st, "exit_at", 0);
+        boolean hasExit = st != null && daemonKv(st, "exit_code") != null;
         SharedPreferences pr = prefs(c);
         if (pr != null) {
             SharedPreferences.Editor e = pr.edit();
             e.putBoolean("dm_alive", alive);
-            e.putString("dm_ver", daemonKv(st, "ver") == null ? "" : daemonKv(st, "ver"));
-            e.putString("dm_uid", daemonKv(st, "uid") == null ? "" : daemonKv(st, "uid"));
-            int pid = 0;
-            try {
-                pid = Integer.parseInt(daemonKv(st, "pid"));
-            } catch (Throwable ignored) {
-            }
+            e.putString("dm_ver", ver);
+            e.putString("dm_uid", uid);
             e.putInt("dm_pid", pid);
-            long hb = 0;
-            try {
-                hb = Long.parseLong(daemonKv(st, "hb"));
-            } catch (Throwable ignored) {
-            }
             e.putLong("dm_hb", hb);
-            long ep = 0;
-            try {
-                ep = Long.parseLong(daemonKv(st, "epoch"));
-            } catch (Throwable ignored) {
-            }
             e.putLong("dm_epoch_ms", ep);
             e.putLong("dm_query_ms", System.currentTimeMillis());
-            String t = tail == null ? "" : tail.trim().replace('\n', ' ');
-            e.putString("dm_tail", Diag.clean(t.length() > 220 ? t.substring(t.length() - 220) : t));
+            e.putString("dm_tail", clipTail(tail, 220));
+            e.putInt("dm_wrapper_pid", wpid);
+            e.putInt("dm_process_pid", pid);
+            e.putString("dm_process_uid", uid);
+            e.putInt("dm_exit_code", exitCode);
+            e.putString("dm_exit_reason", Diag.clean(exitReason == null ? "" : exitReason));
+            e.putInt("dm_restart_count", restarts);
+            e.putString("dm_life_state", lifeState);
+            e.putString("dm_apk", apk);
+            e.putLong("dm_exit_at", exitAt);
+            e.putString("dm_err_tail", clipTail(errTail, 220));
             e.apply();
         }
         StringBuilder sb = new StringBuilder();
         if (alive) {
-            sb.append("Shell daemon CALISIYOR: pid=").append(daemonKv(st, "pid"))
-                    .append(" uid=").append(daemonKv(st, "uid"))
-                    .append(" hb=").append(daemonKv(st, "hb"))
+            sb.append("Shell daemon CALISIYOR: pid=").append(pid)
+                    .append(" uid=").append(uid)
+                    .append(" hb=").append(hb)
                     .append(" up=").append(daemonKv(st, "up")).append("s")
-                    .append(" ver=").append(daemonKv(st, "ver"));
+                    .append(" ver=").append(ver)
+                    .append(" wrapper=").append(wpid);
         } else {
             sb.append("Shell daemon KAPALI (veya durum okunamadi)");
+            if (hasExit) {
+                sb.append(" son cikis rc=").append(exitCode)
+                        .append(" neden=").append(exitReason.isEmpty() ? "?" : exitReason)
+                        .append(" restart=").append(restarts)
+                        .append(" life=").append(lifeState.isEmpty() ? "?" : lifeState);
+            }
         }
         if (tail != null && !tail.trim().isEmpty()) {
             sb.append("\nSon log:\n").append(tail.trim());
+        }
+        if (errTail != null && !errTail.trim().isEmpty()) {
+            sb.append("\nSon stderr:\n").append(errTail.trim());
         }
         return sb.toString();
     }
@@ -801,54 +933,165 @@ public final class AdbHelper {
         return new File(AndroidHal.reportDir(c), "uyku_tanisi.txt");
     }
 
-    public static String sleepDiag(Context c) {
-        AdbClient cl = conn(c);
-        String rep;
-        if (cl == null) {
-            StringBuilder nb = new StringBuilder(SleepDiag.collect(null, null));
-            nb.append("\nson baglanti durumu: ").append(lastAdbStatus);
-            if (!DeviceInfo.adbPortOpen()) {
-                nb.append("\nNOT: adbd 5555 KAPALI (dinlemiyor). Arac ekraninda TestTools > ")
-                        .append("'Wireless adb debug switch' acilmali (reboot'tan sonra kapanabilir). ")
-                        .append("TestTools sifresi (IMEI son 6 hane DEGIL, electro.app.br/usb > "
-                                + "SIFRE URETICI): ")
-                        .append(DeviceInfo.testToolsPasswordHint(c));
-            }
-            nb.append("\n--- UYGULAMA UYKU GUNLUGU ---\n").append(SleepWatch.summary(c))
-                    .append("\nbaglanti: yok");
-            rep = nb.toString();
-        } else {
-            final String[] boot = {null};
-            SleepDiag.Shell sh = cmd -> {
-                String r = cl.shell(cmd, 8000);
-                if (cmd.startsWith("cat /proc/sys/kernel/random/boot_id") && r != null && !r.trim().isEmpty()) {
-                    boot[0] = r.trim();
-                }
-                return r;
-            };
-            String prev = null;
-            try {
-                prev = c.getSharedPreferences("ayar", Context.MODE_PRIVATE).getString("sleepdiag_boot_id", null);
-            } catch (Throwable ignored) {
-            }
-            rep = SleepDiag.collect(sh, prev);
-            try {
-                if (boot[0] != null && !boot[0].isEmpty()) {
-                    c.getSharedPreferences("ayar", Context.MODE_PRIVATE).edit()
-                            .putString("sleepdiag_boot_id", boot[0]).apply();
-                }
-            } catch (Throwable ignored) {
-            }
-            rep = rep + "\n--- UYGULAMA UYKU GUNLUGU ---\n" + SleepWatch.summary(c)
-                    + "\nbaglanti: " + cl.host() + ":" + cl.port();
+    /**
+     * Yerel uyku tanisi: ADB'ye HIC dokunmadan yerel SleepDiag + SleepWatch
+     * raporunu hemen uretir, dosyaya yazar ve telefona gonderir. Boylece PWA'dan
+     * gelen uyku tanisi ADB/RSA onayi icin beklemez.
+     */
+    public static String sleepDiagLocal(Context c) {
+        android.content.SharedPreferences pr = prefs(c);
+        if (pr != null) {
+            pr.edit().putBoolean(PREF_DIAG_LOCAL, false)
+                    .putBoolean(PREF_DIAG_ADB, false)
+                    .putBoolean(PREF_DIAG_ADB_PENDING, false).apply();
         }
-        // Raporu dosyaya yaz ve telefona otomatik gonder (ozet + tam ek):
-        // kullanici ekran goruntusu cekmek zorunda kalmaz.
-        return rep + "\n" + saveAndSendSleep(c, rep);
+        StringBuilder nb = new StringBuilder(SleepDiag.collect(null, null));
+        nb.append("\nson baglanti durumu: ").append(lastAdbStatus);
+        String wr = waitReason(c);
+        if (wr != null && !wr.isEmpty()) nb.append("\nADB bekleme nedeni: ").append(wr);
+        if (!DeviceInfo.adbPortOpen()) {
+            nb.append("\nNOT: adbd 5555 KAPALI (dinlemiyor). Arac ekraninda TestTools > ")
+                    .append("'Wireless adb debug switch' acilmali (reboot'tan sonra kapanabilir). ")
+                    .append("TestTools sifresi (IMEI son 6 hane DEGIL, electro.app.br/usb > "
+                            + "SIFRE URETICI): ")
+                    .append(DeviceInfo.testToolsPasswordHint(c));
+        }
+        nb.append("\n--- UYGULAMA UYKU GUNLUGU ---\n").append(SleepWatch.summary(c))
+                .append("\nbaglanti: yok")
+                .append("\nrapor: yerel (ADB arka planda deneniyor)");
+        String rep = nb.toString();
+        String send = saveAndSendSleep(c, rep, "UYKU TANISI", "UYKU RAPORU");
+        if (send != null && send.contains("gonderildi") && pr != null) {
+            pr.edit().putBoolean(PREF_DIAG_LOCAL, true).apply();
+        }
+        return rep + "\n" + send;
+    }
+
+    private static String collectAdbSleep(Context c, AdbClient cl) {
+        final String[] boot = {null};
+        SleepDiag.Shell sh = cmd -> {
+            String r = cl.shell(cmd, 8000);
+            if (cmd.startsWith("cat /proc/sys/kernel/random/boot_id") && r != null && !r.trim().isEmpty()) {
+                boot[0] = r.trim();
+            }
+            return r;
+        };
+        String prev = null;
+        try {
+            prev = c.getSharedPreferences("ayar", Context.MODE_PRIVATE).getString("sleepdiag_boot_id", null);
+        } catch (Throwable ignored) {
+        }
+        String rep = SleepDiag.collect(sh, prev);
+        try {
+            if (boot[0] != null && !boot[0].isEmpty()) {
+                c.getSharedPreferences("ayar", Context.MODE_PRIVATE).edit()
+                        .putString("sleepdiag_boot_id", boot[0]).apply();
+            }
+        } catch (Throwable ignored) {
+        }
+        return rep + "\n--- UYGULAMA UYKU GUNLUGU ---\n" + SleepWatch.summary(c)
+                + "\nbaglanti: " + cl.host() + ":" + cl.port()
+                + "\nrapor: ADB tam";
+    }
+
+    /** ADB bagliyken tam uyku tanisi; raporu gonderir ve diag_adb_complete bayragini yazar. */
+    private static String sleepDiagAdb(Context c, AdbClient cl) {
+        String rep = collectAdbSleep(c, cl);
+        String send = saveAndSendSleep(c, rep, "UYKU TANISI (ADB)", "UYKU RAPORU (ADB)");
+        boolean ok = send != null && send.contains("gonderildi");
+        android.content.SharedPreferences pr = prefs(c);
+        if (pr != null) {
+            pr.edit().putBoolean(PREF_DIAG_ADB, ok)
+                    .putBoolean(PREF_DIAG_ADB_PENDING, !ok).apply();
+        }
+        return rep + "\n" + send;
+    }
+
+    /**
+     * Eski senkron giris noktasi (uygulama ici dugme). Artik ADB'yi en fazla
+     * kisa sure dener (connQuick); baglanamazsa yerel raporu hemen gonderir.
+     */
+    public static String sleepDiag(Context c) {
+        if (onHold(c)) return sleepDiagLocal(c);
+        AdbClient cl = connQuick(c);
+        if (cl == null) return sleepDiagLocal(c);
+        return sleepDiagAdb(c, cl);
+    }
+
+    /**
+     * ADB tanisini arka planda dener: kisa sureli deneme, RSA onay penceresi
+     * acilirsa beklemeden "onay bekleniyor" olarak bildirir; ADB sonradan
+     * baglaninca (tryConnect -> maybeAdbDiagOnConnect) ek rapor gonderilir.
+     */
+    public static void sleepDiagAdbInBackground(Context c) {
+        if (c == null) return;
+        final Context app = c.getApplicationContext();
+        if (!DIAG_ADB_RUNNING.compareAndSet(false, true)) return;
+        android.content.SharedPreferences pr0 = prefs(app);
+        if (pr0 != null) {
+            pr0.edit().putBoolean(PREF_DIAG_ADB_PENDING, true)
+                    .putLong(PREF_DIAG_ADB_START, System.currentTimeMillis()).apply();
+        }
+        Thread t = new Thread(() -> {
+            try {
+                android.content.SharedPreferences pr = prefs(app);
+                if (onHold(app)) {
+                    String why = holdLabel(app);
+                    setWaitReason(app, why);
+                    sendSleepNote(app, "UYKU ADB",
+                            "ADB tanisi bekliyor: " + why + " (onay verilince ek rapor otomatik)");
+                    return;
+                }
+                AdbClient cl = connQuick(app);
+                if (cl == null) {
+                    String why = waitReason(app);
+                    if (why == null || why.isEmpty()) why = lastAdbStatus;
+                    if (pr != null) {
+                        SharedPreferences.Editor e = pr.edit()
+                                .putBoolean(PREF_DIAG_ADB, false)
+                                .putBoolean(PREF_DIAG_ADB_PENDING, true)
+                                .putString(PREF_WAIT_REASON, why == null ? "" : why);
+                        if (why != null && (why.contains("onay") || why.contains("izin"))) {
+                            e.putBoolean(PREF_PROMPT_DETECTED, true)
+                                    .putBoolean(PREF_PROMPT_APPROVED, false)
+                                    .putBoolean(PREF_PROMPT_PENDING, true);
+                        }
+                        e.apply();
+                    }
+                    sendSleepNote(app, "UYKU ADB",
+                            "ADB tanisi alinamadi: " + why
+                                    + " (ADB baglaninca ek rapor otomatik gonderilir)");
+                    return;
+                }
+                sleepDiagAdb(app, cl);
+            } catch (Throwable err) {
+                try {
+                    sendSleepNote(app, "UYKU ADB",
+                            "ADB tanisi hata: " + err.getClass().getSimpleName());
+                } catch (Throwable ignored) {
+                }
+            } finally {
+                DIAG_ADB_RUNNING.set(false);
+            }
+        }, "uyku-adb");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** Kisa bilgilendirme mesaji (ntfy); rapor eki yok. */
+    private static void sendSleepNote(Context c, String title, String msg) {
+        try {
+            android.content.SharedPreferences p = prefs(c);
+            String tp = p == null ? null : p.getString("ntfy_topic", Ntfy.DEFAULT_TOPIC);
+            if (tp == null || tp.trim().isEmpty()) return;
+            String srv = Ntfy.fromPrefs(p);
+            Ntfy.sendRaw(srv, tp, title, Diag.clean(msg));
+        } catch (Throwable ignored) {
+        }
     }
 
     /** Uyku tanisi raporunu diag/uyku_tanisi.txt'ye yazar; ntfy'ye ozet + ek olarak yollar. */
-    private static String saveAndSendSleep(Context c, String full) {
+    private static String saveAndSendSleep(Context c, String full, String title, String fileTitle) {
         try {
             File f = sleepDiagFile(c);
             File dir = f.getParentFile();
@@ -870,10 +1113,10 @@ public final class AdbHelper {
             String body = full.length() > 3500
                     ? full.substring(0, 3500) + "\n...(kisaltildi; tamami ekte)"
                     : full;
-            String r1 = Ntfy.sendRaw(srv, tp, "UYKU TANISI", body);
-            String r2 = new Ntfy(srv, tp).sendFile(sleepDiagFile(c), "UYKU RAPORU",
+            String r1 = Ntfy.sendRaw(srv, tp, title, body);
+            String r2 = new Ntfy(srv, tp).sendFile(sleepDiagFile(c), fileTitle,
                     "Nobetci uyku tanisi tam rapor (salt okunur)", 3, "text/plain");
-            Trace.log(c, "uyku", "tani telefona: ozet=" + r1 + " ek=" + r2);
+            Trace.log(c, "uyku", "tani telefona (" + title + "): ozet=" + r1 + " ek=" + r2);
             boolean ok = r1 != null && r1.startsWith("ok") && r2 != null && r2.startsWith("ok");
             return "telefona gonderim: " + (ok ? "gonderildi" : "hata")
                     + " (ozet: " + r1 + ", ek: " + r2 + ")";

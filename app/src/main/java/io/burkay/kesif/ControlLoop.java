@@ -456,15 +456,17 @@ public final class ControlLoop {
             accepted(c, cmd, cid);
             return;
         } else if ("uykudiag".equals(cmd)) {
-            // PWA'dan uyku tanisi: AdbHelper.sleepDiag salt-okunur ADB komutlarini
-            // calistirir, raporu dosyaya yazar ve telefona UYKU TANISI + uyku_tanisi.txt
-            // eki olarak gonderir. Ayarlari degistirmez, imza zorunludur.
+            // PWA'dan uyku tanisi: once yerel rapor (ADB beklemeden) hemen gonderilir;
+            // ADB tanisi arka planda kisa sureli denenir, RSA onayi bekleniyorsa
+            // bildirilir ve ADB baglaninca ek rapor otomatik gonderilir. Ayarlari
+            // degistirmez, imza zorunludur.
             final Context uc = c;
             new Thread(() -> {
                 String res;
                 boolean okRes;
                 try {
-                    res = AdbHelper.sleepDiag(uc);
+                    res = AdbHelper.sleepDiagLocal(uc);
+                    AdbHelper.sleepDiagAdbInBackground(uc);
                     okRes = res != null && !res.startsWith("hata:") && res.length() > 0;
                 } catch (Throwable ut) {
                     res = "hata: " + ut.getClass().getSimpleName();

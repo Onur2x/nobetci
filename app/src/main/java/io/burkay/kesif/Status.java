@@ -157,6 +157,24 @@ public final class Status {
             o.put("dmAgo", dmAgo);
             o.put("dmQAge", dmQAge);
             o.put("dmTail", pr.getString("dm_tail", ""));
+            // Wrapper / proses kimligi, cikis nedeni ve restart ayri izlenir.
+            o.put("dmWrapperPid", pr.getInt("dm_wrapper_pid", 0));
+            o.put("dmProcessPid", pr.getInt("dm_process_pid", pr.getInt("dm_pid", 0)));
+            o.put("dmProcessUid", pr.getString("dm_process_uid", pr.getString("dm_uid", "")));
+            o.put("dmLastHb", dmEp);
+            o.put("dmHbAge", dmAgo);
+            o.put("dmExitCode", pr.getInt("dm_exit_code", -1));
+            o.put("dmExitReason", pr.getString("dm_exit_reason", ""));
+            o.put("dmRestartCount", pr.getInt("dm_restart_count", 0));
+            o.put("dmLifeState", pr.getString("dm_life_state", ""));
+            o.put("dmErrTail", pr.getString("dm_err_tail", ""));
+            // ADB bekleme nedeni + RSA otomasyon durumu.
+            o.put("adbWaitReason", Diag.clean(AdbHelper.waitReason(c)));
+            o.put("adbPromptDetected", AdbHelper.promptDetected(c));
+            o.put("adbPromptApproved", AdbHelper.promptApproved(c));
+            // Uyku tanisi: yerel rapor hemen, ADB raporu arka planda.
+            o.put("diagLocalComplete", pr.getBoolean("diag_local_complete", false));
+            o.put("diagAdbComplete", pr.getBoolean("diag_adb_complete", false));
             o.put("ts", now / 1000);
             return o.toString();
         } catch (Throwable t) {
@@ -195,7 +213,25 @@ public final class Status {
                 .append(" hb=").append(pr.getLong("dm_hb", 0))
                 .append(" ago=").append(dmAgo).append("sn")
                 .append(" sorgu=").append(dmQAge).append("sn once")
-                .append(" ver=").append(pr.getString("dm_ver", "")).append('\n');
+                .append(" ver=").append(pr.getString("dm_ver", ""))
+                .append(" wrapper=").append(pr.getInt("dm_wrapper_pid", 0))
+                .append(" exit=").append(pr.getInt("dm_exit_code", -1))
+                .append(" neden=").append(pr.getString("dm_exit_reason", ""))
+                .append(" restart=").append(pr.getInt("dm_restart_count", 0))
+                .append(" life=").append(pr.getString("dm_life_state", "")).append('\n');
+        String dmErr = pr.getString("dm_err_tail", "");
+        if (dmErr != null && !dmErr.isEmpty()) {
+            sb.append("shellDaemonStderr: ").append(dmErr).append('\n');
+        }
+        sb.append("adbBekleme: ").append(Diag.clean(AdbHelper.waitReason(c)))
+                .append(" prompt=").append(AdbHelper.promptDetected(c) ? 1 : 0)
+                .append(" onay=").append(AdbHelper.promptApproved(c) ? 1 : 0)
+                .append(" taniYerel=").append(pr.getBoolean("diag_local_complete", false) ? 1 : 0)
+                .append(" taniAdb=").append(pr.getBoolean("diag_adb_complete", false) ? 1 : 0).append('\n');
+        String otoScan = pr.getString("oto_scan", "");
+        if (otoScan != null && !otoScan.isEmpty()) {
+            sb.append("otoTarama: ").append(otoScan).append('\n');
+        }
         sb.append("uykuengel: ").append(KeepAwake.isEnabled(c) ? "ACIK" : "kapali")
                 .append(" | ").append(KeepAwake.summary(c)).append('\n');
         sb.append("akis=").append(ControlLoop.streamAlive() ? "canli" : "YOK")

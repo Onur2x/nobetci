@@ -43,6 +43,20 @@ public class NobetciDaemonTest {
     }
 
     @Test
+    public void stateTextWithWrapperIncludesWrapperPid() {
+        String s = NobetciDaemon.stateText("1234", "2000", "1", 7L, 65000L, 30000L, "4321");
+        assertTrue(s.contains("wrapper=4321\n"));
+        assertTrue(s.contains("hb=7\n"));
+    }
+
+    @Test
+    public void stateTextWithoutWrapperOmitsWrapperLine() {
+        String s = NobetciDaemon.stateText("1234", "2000", "1", 7L, 65000L, 30000L, "");
+        assertFalse(s.contains("wrapper="));
+        assertEquals(s, NobetciDaemon.stateText("1234", "2000", "1", 7L, 65000L, 30000L));
+    }
+
+    @Test
     public void constantsAreStable() {
         assertEquals("nobetci_shell_daemon", NobetciDaemon.NAME);
         assertEquals(5000L, NobetciDaemon.HEARTBEAT_MS);

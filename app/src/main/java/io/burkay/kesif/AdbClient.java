@@ -39,6 +39,10 @@ public final class AdbClient {
     private static final int MAXDATA = 256 * 1024;
     private static final int DEFAULT_TIMEOUT = 30000;
     private static final int PUSH_CHUNK = 32 * 1024;
+    /** RSA onay penceresi icin beklenecek azami sure (etkilesimli kullanim). */
+    public static final int APPROVAL_WAIT_MS = 120000;
+    /** Arka plan denemeleri: RSA onayini beklemeden doner (kontrol dongusu bloke olmaz). */
+    public static final int APPROVAL_WAIT_QUICK_MS = 2500;
     private Socket sock;
     private InputStream in;
     private OutputStream out;
@@ -80,6 +84,16 @@ public final class AdbClient {
 
     /** Belirtilen host:port'taki adbd'ye baglan (Wi-Fi IP'si dahil). */
     public synchronized boolean connect(AdbKey key, String host, int port, int timeoutMs) {
+        return connect(key, host, port, timeoutMs, APPROVAL_WAIT_MS);
+    }
+
+    /**
+     * Belirtilen host:port'taki adbd'ye baglan.
+     * approvalWaitMs &lt;= 0 ise RSA onay penceresi acildiktan sonra beklemeden
+     * "onay bekleniyor" durumuyla doner; boylece cagiran thread 2 dk kilitlenmez.
+     */
+    public synchronized boolean connect(AdbKey key, String host, int port, int timeoutMs,
+                                        int approvalWaitMs) {
         close();
         pubkeySent = false;
         sigSent = false;
@@ -137,8 +151,13 @@ public final class AdbClient {
                             pubkeySent = true;
                             send(A_AUTH, AUTH_PUBKEY, 0, key.publicKeyPayload());
                             status = "onay bekleniyor (aracta izin ver)";
+                            if (approvalWaitMs <= 0) {
+                                // Beklemeden don: RSA penceresi aracta acik kaldi.
+                                close();
+                                return false;
+                            }
                             try {
-                                sock.setSoTimeout(120000); // onay icin 2 dk bekle
+                                sock.setSoTimeout(Math.max(1, approvalWaitMs));
                             } catch (Throwable ignored) {
                             }
                             continue;

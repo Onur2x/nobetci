@@ -2,8 +2,12 @@ package io.burkay.kesif;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
+import android.app.KeyguardManager;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -25,6 +29,9 @@ import java.util.Locale;
  *  - ADB'nin "USB hata ayiklamasina izin verilsin mi?" penceresinde "Bu ayardan
  *    her zaman izin ver" kutusunu isaretleyip "Izin Ver"e basar;
  *  - ardindan ADB kurulumunu (erisilebilirlik + stay_on + izleyici) tetikler.
+ * RSA penceresi icin her denemede tani kaydi tutulur (pencere/paket/kilit/
+ * erisilebilirlik/metin/secenek/tiklama/neden); ardisik 3 basarisiz tiklamadan
+ * sonra korlemesine tekrar denenmez.
  * Erisilebilirlik kapaliyken bu otomasyon calismaz; kullanici yalnizca panoya
  * kopyalanan kodu yapistirir.
  */
@@ -43,6 +50,35 @@ public class KeepAccessibility extends AccessibilityService {
     private long codeAt;
     private boolean fetching;
     private long fetchTried;
+
+    // Periyodik tarama: olay gelmese de RSA penceresini 2 sn'de bir kontrol eder.
+    private Handler scanHandler;
+    private final Runnable scanTick = new Runnable() {
+        @Override
+        public void run() {
+            long now = System.currentTimeMillis();
+            if (now - lastScan >= 600) {
+                lastScan = now;
+                try {
+                    scan(now);
+                } catch (Throwable t) {
+                    Log.d(TAG, "scan: " + t.getClass().getSimpleName());
+                }
+            }
+            Handler h = scanHandler;
+            if (h != null) h.postDelayed(this, 2000);
+        }
+    };
+
+    // RSA penceresi tani durumu.
+    private boolean rsaWindowActive;
+    private int rsaBoxFails;
+    private int rsaAllowFails;
+    private boolean rsaApprovedForWindow;
+    private long rsaOkAt;
+    private String lastRsaNotice = "";
+    private String lastDiagLine = "";
+    private long lastDiagLogAt;
 
     @Override
     public void onServiceConnected() {
@@ -65,6 +101,12 @@ public class KeepAccessibility extends AccessibilityService {
             ServiceWatchdog.restart(this, "erisim");
         } catch (Throwable ignored) {
         }
+        try {
+            scanHandler = new Handler(Looper.getMainLooper());
+            scanHandler.removeCallbacks(scanTick);
+            scanHandler.post(scanTick);
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override
@@ -78,6 +120,16 @@ public class KeepAccessibility extends AccessibilityService {
         } catch (Throwable t) {
             Log.d(TAG, "scan: " + t.getClass().getSimpleName());
         }
+    }
+
+    @Override
+    public void onDestroy() {
+        try {
+            if (scanHandler != null) scanHandler.removeCallbacks(scanTick);
+        } catch (Throwable ignored) {
+        }
+        scanHandler = null;
+        super.onDestroy();
     }
 
     @Override
@@ -96,12 +148,27 @@ public class KeepAccessibility extends AccessibilityService {
         boolean editable;
     }
 
-    private List<Node> collect(boolean[] bydDev) {
+    private List<Node> collect(boolean[] bydDev, String[] meta) {
         List<Node> out = new ArrayList<>();
         List<AccessibilityNodeInfo> roots = new ArrayList<>();
+        List<String> titles = new ArrayList<>();
+        String self = getPackageName();
+        if (meta != null) {
+            meta[0] = "";
+            meta[1] = "";
+        }
         try {
             AccessibilityNodeInfo a = getRootInActiveWindow();
-            if (a != null) roots.add(a);
+            if (a != null) {
+                roots.add(a);
+                String pt = "";
+                try {
+                    CharSequence cs = a.getPaneTitle();
+                    if (cs != null) pt = cs.toString();
+                } catch (Throwable ignored) {
+                }
+                titles.add(pt);
+            }
         } catch (Throwable ignored) {
         }
         try {
@@ -111,7 +178,16 @@ public class KeepAccessibility extends AccessibilityService {
                     if (w == null) continue;
                     try {
                         AccessibilityNodeInfo r = w.getRoot();
-                        if (r != null) roots.add(r);
+                        if (r != null) {
+                            roots.add(r);
+                            String wt = "";
+                            try {
+                                CharSequence cs = w.getTitle();
+                                if (cs != null) wt = cs.toString();
+                            } catch (Throwable ignored) {
+                            }
+                            titles.add(wt);
+                        }
                     } catch (Throwable ignored) {
                     }
                 }
@@ -119,6 +195,23 @@ public class KeepAccessibility extends AccessibilityService {
         } catch (Throwable ignored) {
         }
         for (AccessibilityNodeInfo r : roots) walk(r, out, 0, bydDev);
+        if (meta != null) {
+            for (int i = 0; i < roots.size() && (meta[1] == null || meta[1].isEmpty()); i++) {
+                if (i < titles.size() && titles.get(i) != null && !titles.get(i).trim().isEmpty()) {
+                    meta[1] = titles.get(i).trim();
+                }
+            }
+            for (Node x : out) {
+                if (!x.pkg.isEmpty() && !x.pkg.equals(self)) {
+                    if (meta[0].isEmpty()) meta[0] = x.pkg;
+                    if (meta[1].isEmpty()) {
+                        String s = (x.txt + " " + x.desc).trim();
+                        if (!s.isEmpty()) meta[1] = s.length() > 60 ? s.substring(0, 60) : s;
+                    }
+                    if (!meta[0].isEmpty() && !meta[1].isEmpty()) break;
+                }
+            }
+        }
         return out;
     }
 
@@ -155,6 +248,8 @@ public class KeepAccessibility extends AccessibilityService {
     }
 
     private static long lastNtfyAt;
+    private static String lastForcedMsg = "";
+    private static long lastForcedAt;
 
     /**
      * Oto olayini not eder: dosya logu + prefs ("oto_last", durum JSON'da) ve
@@ -193,9 +288,113 @@ public class KeepAccessibility extends AccessibilityService {
         }
     }
 
+    /**
+     * Onemli RSA tani olayini beklemeden gonderir: ayni mesaj 30 sn icinde
+     * tekrar ntfy'ye gitmez; Trace ve oto_last her zaman yazilir.
+     */
+    static void noteNow(Context c, String msg) {
+        if (c == null || msg == null) return;
+        try {
+            Trace.log(c, "oto", msg);
+        } catch (Throwable ignored) {
+        }
+        try {
+            final Context app = c.getApplicationContext();
+            final SharedPreferences pr = app.getSharedPreferences("ayar", Context.MODE_PRIVATE);
+            String line = new java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date())
+                    + " " + msg;
+            pr.edit().putString("oto_last", line.length() > 150 ? line.substring(0, 150) : line).apply();
+            boolean send;
+            synchronized (KeepAccessibility.class) {
+                long now = System.currentTimeMillis();
+                send = !msg.equals(lastForcedMsg) || now - lastForcedAt > 30000L;
+                if (send) {
+                    lastForcedMsg = msg;
+                    lastForcedAt = now;
+                    lastNtfyAt = now;
+                }
+            }
+            if (send) {
+                final String srv = Ntfy.fromPrefs(pr);
+                final String tp = pr.getString("ntfy_topic", Ntfy.DEFAULT_TOPIC);
+                final String body = Diag.clean(msg);
+                new Thread(() -> {
+                    try {
+                        Ntfy.sendRaw(srv, tp, "OTO", body);
+                    } catch (Throwable ignored) {
+                    }
+                }, "oto-ntfy-now").start();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static String cleanVal(String s, int max) {
+        if (s == null) return "";
+        String t = s.replace('\n', ' ').replace('\r', ' ').replace('\t', ' ').trim();
+        t = t.replaceAll("\\s+", " ");
+        return t.length() > max ? t.substring(0, max) : t;
+    }
+
+    /**
+     * Tarama tani satirini prefs'e ("oto_scan") yazar; belirgin degisimde veya
+     * 10 sn'de bir Trace'e ekler.
+     */
+    private void writeScanDiag(String pkg, String title, boolean locked, boolean access,
+                               boolean textFound, boolean option, String click, String reason) {
+        long now = System.currentTimeMillis();
+        String line = new java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date(now))
+                + " pkg=" + cleanVal(pkg, 48)
+                + " pencere=" + cleanVal(title, 48)
+                + " kilit=" + (locked ? 1 : 0)
+                + " erisim=" + (access ? 1 : 0)
+                + " metin=" + (textFound ? 1 : 0)
+                + " secenek=" + (option ? 1 : 0)
+                + " tik=" + (click == null ? "-" : click)
+                + " neden=" + cleanVal(reason, 60);
+        try {
+            SharedPreferences pr = getSharedPreferences("ayar", Context.MODE_PRIVATE);
+            pr.edit().putString("oto_scan", line.length() > 240 ? line.substring(0, 240) : line).apply();
+        } catch (Throwable ignored) {
+        }
+        if (!line.equals(lastDiagLine) || now - lastDiagLogAt > 10000L) {
+            lastDiagLine = line;
+            lastDiagLogAt = now;
+            try {
+                Trace.log(this, "oto", "scan: " + line);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private boolean keyguardLocked() {
+        try {
+            KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+            return km != null && km.isKeyguardLocked();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private boolean accessibilityOn() {
+        try {
+            return Protection.isEnabled(this);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private void rsaNotice(String msg) {
+        if (msg == null || msg.isEmpty()) return;
+        if (msg.equals(lastRsaNotice)) return;
+        lastRsaNotice = msg;
+        noteNow(this, msg);
+    }
+
     private void scan(long now) {
         boolean[] bydDev = {false};
-        List<Node> nodes = collect(bydDev);
+        String[] meta = new String[2];
+        List<Node> nodes = collect(bydDev, meta);
         if (nodes.isEmpty()) return;
         StringBuilder sb = new StringBuilder();
         for (Node x : nodes) sb.append(x.txt).append(' ').append(x.desc).append(' ');
@@ -210,13 +409,29 @@ public class KeepAccessibility extends AccessibilityService {
         }
         if (ownOnly) return;
 
-        // 1) ADB RSA izin penceresi
+        // 1) ADB RSA izin penceresi (Turkce / Ingilizce / Cince kaliplar)
         boolean rsa = text.contains("usb hata") || text.contains("usb debug")
                 || text.contains("hata ayıklamasına izin") || text.contains("hata ayiklamasina izin")
-                || (text.contains("rsa") && text.contains("parmak"));
+                || (text.contains("rsa") && text.contains("parmak"))
+                || text.contains("allow usb debugging")
+                || (text.contains("usb debugging") && (text.contains("always") || text.contains("allow")
+                        || text.contains("fingerprint") || text.contains("parmak")
+                        || text.contains("computer") || text.contains("bilgisayar")
+                        || text.contains("bu ayardan")))
+                || (text.contains("usb") && (text.contains("debug") || text.contains("调试")
+                        || text.contains("ayıklama") || text.contains("ayiklama"))
+                        && (text.contains("izin ver") || text.contains("allow")
+                        || text.contains("always") || text.contains("始终") || text.contains("确定")));
         if (rsa) {
-            handleRsa(nodes, now);
+            handleRsa(nodes, now, meta[0], meta[1]);
             return;
+        }
+        if (rsaWindowActive) {
+            rsaWindowActive = false;
+            rsaBoxFails = 0;
+            rsaAllowFails = 0;
+            rsaApprovedForWindow = false;
+            lastRsaNotice = "";
         }
 
         // 2) TestTools ekrani (anahtarlar)
@@ -234,42 +449,177 @@ public class KeepAccessibility extends AccessibilityService {
             }
         }
         boolean verify = edit != null && (bydDev[0] || text.contains("imei"));
-        if (verify) handleVerify(nodes, edit, now);
-    }
-
-    private void handleRsa(List<Node> nodes, long now) {
-        Node box = null;
-        Node allow = null;
-        for (Node x : nodes) {
-            if (x.checkable) {
-                if (box == null && (x.txt.toLowerCase(new Locale("tr", "TR")).contains("her zaman")
-                        || x.desc.toLowerCase(new Locale("tr", "TR")).contains("her zaman"))) {
-                    box = x;
-                } else if (box == null) {
-                    box = x;
-                }
-            }
-            if (x.clickable) {
-                String t = (x.txt + " " + x.desc).trim().toUpperCase(new Locale("tr", "TR"));
-                if (t.equals("İZİN VER") || t.equals("IZIN VER") || t.equals("ALLOW")
-                        || t.equals("ONAYLA") || t.equals("İZİN VER ") || t.equals("ONAYLA ")) {
-                    allow = x;
-                }
-            }
-        }
-        if (box != null && !box.checked) {
-            if (now - lastBoxClick > 1500) {
-                lastBoxClick = now;
-                boolean ok = box.n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-                note(this, "RSA 'Her zaman izin ver' tiklandi: " + ok);
-            }
+        if (verify) {
+            handleVerify(nodes, edit, now);
             return;
         }
-        if (allow != null && now - lastAllowClick > 2500) {
-            lastAllowClick = now;
-            boolean ok = allow.n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-            note(this, "RSA 'Izin Ver' tiklandi: " + ok);
+
+        // 4) RSA olabilecek pencere ama kaliplar eslesmedi: tani kaydi yaz.
+        String lp = meta[0] == null ? "" : meta[0].toLowerCase(new Locale("en", "US"));
+        boolean candidate = lp.contains("systemui") || lp.contains("permission")
+                || lp.contains("settings") || lp.contains("security")
+                || text.contains("adb") || text.contains("usb") || text.contains("hata ayıkla")
+                || text.contains("hata ayikla") || text.contains("debug");
+        if (candidate) {
+            writeScanDiag(meta[0], meta[1], keyguardLocked(), accessibilityOn(), true, false, "-",
+                    "RSA kaliplari eslesmedi");
+        }
+    }
+
+    private void handleRsa(List<Node> nodes, long now, String pkg, String title) {
+        Locale tr = new Locale("tr", "TR");
+        Node box = null;
+        boolean boxPreferred = false;
+        Node allow = null;
+        for (Node x : nodes) {
+            String low = (x.txt + " " + x.desc).toLowerCase(tr);
+            if (x.checkable) {
+                boolean pref = low.contains("her zaman") || low.contains("always")
+                        || low.contains("bu ayardan") || low.contains("始终")
+                        || low.contains("从这台计算机");
+                if (box == null || (pref && !boxPreferred)) {
+                    box = x;
+                    boxPreferred = pref;
+                }
+            }
+            if (x.clickable && !x.pkg.equals(getPackageName())) {
+                String t = (x.txt + " " + x.desc).trim().toUpperCase(tr).replaceAll("\\s+", " ");
+                boolean exact = t.equals("İZİN VER") || t.equals("IZIN VER") || t.equals("ALLOW")
+                        || t.equals("ONAYLA") || t.equals("TAMAM") || t.equals("OK")
+                        || t.equals("允许") || t.equals("确定");
+                boolean shortContain = t.length() <= 18
+                        && (t.contains("İZİN VER") || t.contains("IZIN VER")
+                        || t.contains("ALLOW") || t.contains("ONAYLA"))
+                        && !t.contains("HER ZAMAN") && !t.contains("ALWAYS");
+                if (exact || shortContain) allow = x;
+            }
+        }
+        boolean locked = keyguardLocked();
+        boolean access = accessibilityOn();
+        String cpkg = cleanVal(pkg, 48);
+        String cwin = cleanVal(title, 48);
+
+        if (!rsaWindowActive) {
+            rsaWindowActive = true;
+            rsaBoxFails = 0;
+            rsaAllowFails = 0;
+            rsaApprovedForWindow = false;
+            rsaOkAt = 0;
+            lastRsaNotice = "";
+            try {
+                SharedPreferences pr = getSharedPreferences("ayar", Context.MODE_PRIVATE);
+                pr.edit().putBoolean(AdbHelper.PREF_PROMPT_DETECTED, true)
+                        .putBoolean(AdbHelper.PREF_PROMPT_APPROVED, false)
+                        .putBoolean(AdbHelper.PREF_PROMPT_PENDING, true)
+                        .putString(AdbHelper.PREF_WAIT_REASON, "RSA penceresi acik (KeepAccessibility)")
+                        .apply();
+            } catch (Throwable ignored) {
+            }
+            rsaNotice("RSA penceresi algilandi: pkg=" + cpkg + " pencere=" + cwin
+                    + " kilit=" + (locked ? 1 : 0) + " erisim=" + (access ? 1 : 0)
+                    + " secenek=" + (box != null ? 1 : 0) + " dugme=" + (allow != null ? 1 : 0));
+        }
+
+        if (locked) {
+            writeScanDiag(pkg, title, true, access, true, box != null, "-", "ekran kilitli; tiklama yok");
+            rsaNotice("RSA penceresi var ama ekran kilitli: tiklama yok pkg=" + cpkg + " pencere=" + cwin);
+            return;
+        }
+
+        if (rsaApprovedForWindow) {
+            writeScanDiag(pkg, title, false, access, true, box != null, "-",
+                    "onay tiklandi, pencere kapanmasi bekleniyor");
+            return;
+        }
+
+        // 1) "Her zaman izin ver" onay kutusu (en fazla 3 deneme)
+        if (box != null && !box.checked) {
+            if (rsaBoxFails >= 3) {
+                if (allow == null) {
+                    String reason = "onay kutusu 3 denemede isaretlenmedi; izin dugmesi yok";
+                    writeScanDiag(pkg, title, false, access, true, true, "-", reason);
+                    rsaNotice("RSA 'Her zaman izin ver' BASARISIZ: neden=" + reason
+                            + " pkg=" + cpkg + " pencere=" + cwin);
+                    return;
+                }
+                // Onay kutusu tekrar denenmez; izin dugmesi varsa asagida denenir.
+            } else if (now - lastBoxClick <= 1500) {
+                writeScanDiag(pkg, title, false, access, true, true, "-", "onay kutusu tiklama beklemesi");
+                return;
+            } else {
+                lastBoxClick = now;
+                boolean ok = false;
+                try {
+                    ok = box.n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                } catch (Throwable t) {
+                    ok = false;
+                }
+                if (ok) {
+                    writeScanDiag(pkg, title, false, access, true, true, "1",
+                            "onay kutusu tiklandi: 'Her zaman izin ver'");
+                    rsaNotice("RSA 'Her zaman izin ver' tiklandi: true pkg=" + cpkg
+                            + " pencere=" + cwin);
+                } else {
+                    rsaBoxFails++;
+                    String reason = "ACTION_CLICK reddedildi (deneme " + rsaBoxFails + "/3)";
+                    writeScanDiag(pkg, title, false, access, true, true, "0",
+                            "onay kutusu: " + reason);
+                    rsaNotice("RSA 'Her zaman izin ver' tiklama BASARISIZ: neden=" + reason
+                            + " pkg=" + cpkg + " pencere=" + cwin);
+                }
+                return;
+            }
+        }
+
+        // 2) "Izin Ver" dugmesi (en fazla 3 deneme, basaridan sonra tekrar yok)
+        if (allow == null) {
+            String reason = (box != null && !box.checked && rsaBoxFails >= 3)
+                    ? "onay kutusu 3 denemede isaretlenmedi; izin dugmesi bulunamadi"
+                    : "izin dugmesi bulunamadi";
+            writeScanDiag(pkg, title, false, access, true, box != null, "-", reason);
+            rsaNotice("RSA izin dugmesi bulunamadi: neden=" + reason + " pkg=" + cpkg
+                    + " pencere=" + cwin + " secenek=" + (box != null ? 1 : 0));
+            return;
+        }
+        if (rsaAllowFails >= 3) {
+            String reason = "izin dugmesi 3 denemede tiklanamadi";
+            writeScanDiag(pkg, title, false, access, true, box != null, "-", reason);
+            rsaNotice("RSA 'Izin Ver' BASARISIZ: neden=" + reason + " pkg=" + cpkg
+                    + " pencere=" + cwin);
+            return;
+        }
+        if (now - lastAllowClick <= 2500) {
+            writeScanDiag(pkg, title, false, access, true, box != null, "-", "izin dugmesi tiklama beklemesi");
+            return;
+        }
+        lastAllowClick = now;
+        boolean ok = false;
+        try {
+            ok = allow.n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        } catch (Throwable t) {
+            ok = false;
+        }
+        if (ok) {
+            rsaApprovedForWindow = true;
+            rsaOkAt = now;
+            try {
+                SharedPreferences pr = getSharedPreferences("ayar", Context.MODE_PRIVATE);
+                pr.edit().putBoolean(AdbHelper.PREF_PROMPT_APPROVED, true)
+                        .putBoolean(AdbHelper.PREF_PROMPT_PENDING, false)
+                        .putString(AdbHelper.PREF_WAIT_REASON, "").apply();
+            } catch (Throwable ignored) {
+            }
+            writeScanDiag(pkg, title, false, access, true, box != null, "1",
+                    "izin dugmesi tiklandi");
+            rsaNotice("RSA 'Izin Ver' tiklandi: true pkg=" + cpkg + " pencere=" + cwin);
             scheduleSetup(1800);
+        } else {
+            rsaAllowFails++;
+            String reason = "ACTION_CLICK reddedildi (deneme " + rsaAllowFails + "/3)";
+            writeScanDiag(pkg, title, false, access, true, box != null, "0",
+                    "izin dugmesi: " + reason);
+            rsaNotice("RSA 'Izin Ver' tiklama BASARISIZ: neden=" + reason + " pkg=" + cpkg
+                    + " pencere=" + cwin);
         }
     }
 

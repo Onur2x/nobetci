@@ -51,12 +51,14 @@ public final class NobetciDaemon {
     private final String pid;
     private final String uid;
     private final String procName;
+    private final String wrapperPid;
     private final long startedMs;
     private PrintWriter out;
     private long beats;
     private volatile boolean stop;
 
-    private NobetciDaemon(String dirPath, String pidOverride, String uidOverride, String nameOverride) {
+    private NobetciDaemon(String dirPath, String pidOverride, String uidOverride,
+                          String nameOverride, String wrapperPidOverride) {
         this.dir = new File(dirPath == null || dirPath.isEmpty() ? DEFAULT_DIR : dirPath);
         this.logFile = new File(dir, "nobetci_daemon.log");
         this.logOld = new File(dir, "nobetci_daemon.log.1");
@@ -66,6 +68,7 @@ public final class NobetciDaemon {
         this.pid = pidOverride != null ? pidOverride : selfPid();
         this.uid = uidOverride != null ? uidOverride : selfUid();
         this.procName = nameOverride != null ? nameOverride : selfName();
+        this.wrapperPid = wrapperPidOverride != null ? wrapperPidOverride : "";
         this.startedMs = System.currentTimeMillis();
     }
 
@@ -74,6 +77,7 @@ public final class NobetciDaemon {
         String pidArg = null;
         String uidArg = null;
         String nameArg = null;
+        String wrapperArg = null;
         if (args != null) {
             for (String a : args) {
                 if (a == null) continue;
@@ -81,9 +85,10 @@ public final class NobetciDaemon {
                 else if (a.startsWith("--pid=")) pidArg = a.substring(6);
                 else if (a.startsWith("--uid=")) uidArg = a.substring(6);
                 else if (a.startsWith("--name=")) nameArg = a.substring(7);
+                else if (a.startsWith("--wrapper=")) wrapperArg = a.substring(10);
             }
         }
-        NobetciDaemon d = new NobetciDaemon(dirPath, pidArg, uidArg, nameArg);
+        NobetciDaemon d = new NobetciDaemon(dirPath, pidArg, uidArg, nameArg, wrapperArg);
         int code = d.run();
         System.exit(code);
     }
@@ -124,7 +129,8 @@ public final class NobetciDaemon {
         }, "nobetci-shutdown"));
 
         logLine("BASLADI pid=" + pid + " uid=" + uid + " ad=" + procName
-                + " ver=" + VERSION + " baslangic=" + iso(startedMs));
+                + " ver=" + VERSION + " wrapper=" + (wrapperPid.isEmpty() ? "-" : wrapperPid)
+                + " baslangic=" + iso(startedMs));
         writeState(0, System.currentTimeMillis());
 
         while (!stop) {
@@ -162,10 +168,7 @@ public final class NobetciDaemon {
             if (cur == null || cur.isEmpty() || cur.equals(pid)) pidFile.delete();
         } catch (Throwable ignored) {
         }
-        try {
-            stateFile.delete();
-        } catch (Throwable ignored) {
-        }
+        // STATE bilincli olarak silinmez: son heartbeat/olum kaniti korunur.
         closeLog();
     }
 
@@ -229,20 +232,27 @@ public final class NobetciDaemon {
 
     private void writeState(long hb, long now) {
         try {
-            AtomicFiles.write(stateFile, stateText(pid, uid, VERSION, hb, now, startedMs));
+            AtomicFiles.write(stateFile, stateText(pid, uid, VERSION, hb, now, startedMs, wrapperPid));
         } catch (Throwable ignored) {
         }
     }
 
     /** Durum dosyasi icerigi (uygulama/script key=value okur). */
     public static String stateText(String pid, String uid, String ver, long hb, long epochMs, long startedMs) {
+        return stateText(pid, uid, ver, hb, epochMs, startedMs, "");
+    }
+
+    /** Wrapper PID'si de eklenen durum icerigi; wrapper yoksa satir eklenmez. */
+    public static String stateText(String pid, String uid, String ver, long hb, long epochMs,
+                                   long startedMs, String wrapperPid) {
         return "pid=" + pid + "\n"
                 + "uid=" + uid + "\n"
                 + "ver=" + ver + "\n"
                 + "hb=" + hb + "\n"
                 + "epoch=" + epochMs + "\n"
                 + "started=" + startedMs + "\n"
-                + "up=" + Math.max(0L, (epochMs - startedMs) / 1000L) + "\n";
+                + "up=" + Math.max(0L, (epochMs - startedMs) / 1000L) + "\n"
+                + (wrapperPid != null && !wrapperPid.isEmpty() ? "wrapper=" + wrapperPid + "\n" : "");
     }
 
     /** /proc/<pid>/cmdline beklenen daemon surecine mi ait? Bozuk PID'ye guvenmeyiz. */

@@ -142,14 +142,20 @@ public final class Status {
             o.put("wdPid", pr.getInt("wd_recv_pid", 0));
             o.put("wdExact", pr.getBoolean("wd_plan_exact", false));
             // --- shell UID daemon (Asama 1: yasam) ---
+            // dmAlive: son sorgu (45 sn'lik dongu) taze ise ve o sorguda daemon canliysa.
+            // dmAgo: son basariyla okunan heartbeat'in yasi. Sorgu gecikirse yanlislikla
+            // "KAPALI" dememek icin esik sorgu yasina (120 sn) baglidir.
             long dmEp = pr.getLong("dm_epoch_ms", 0);
+            long dmQ = pr.getLong("dm_query_ms", 0);
+            long dmQAge = dmQ > 0 ? (now - dmQ) / 1000 : -1;
             long dmAgo = dmEp > 0 ? (now - dmEp) / 1000 : -1;
-            o.put("dmAlive", pr.getBoolean("dm_alive", false) && dmAgo >= 0 && dmAgo < 60);
+            o.put("dmAlive", pr.getBoolean("dm_alive", false) && dmQAge >= 0 && dmQAge < 120);
             o.put("dmPid", pr.getInt("dm_pid", 0));
             o.put("dmUid", pr.getString("dm_uid", ""));
             o.put("dmVer", pr.getString("dm_ver", ""));
             o.put("dmHb", pr.getLong("dm_hb", 0));
             o.put("dmAgo", dmAgo);
+            o.put("dmQAge", dmQAge);
             o.put("dmTail", pr.getString("dm_tail", ""));
             o.put("ts", now / 1000);
             return o.toString();
@@ -179,12 +185,16 @@ public final class Status {
                 .append(" sdk=").append(Build.VERSION.SDK_INT).append('\n');
         sb.append("uyku: ").append(SleepWatch.summary(c)).append('\n');
         long dmEp = pr.getLong("dm_epoch_ms", 0);
+        long dmQ = pr.getLong("dm_query_ms", 0);
+        long dmQAge = dmQ > 0 ? (now - dmQ) / 1000 : -1;
         long dmAgo = dmEp > 0 ? (now - dmEp) / 1000 : -1;
-        sb.append("shellDaemon: ").append(pr.getBoolean("dm_alive", false) && dmAgo >= 0 && dmAgo < 60 ? "CALISIYOR" : "KAPALI")
+        boolean dmAlive = pr.getBoolean("dm_alive", false) && dmQAge >= 0 && dmQAge < 120;
+        sb.append("shellDaemon: ").append(dmAlive ? "CALISIYOR" : "KAPALI")
                 .append(" pid=").append(pr.getInt("dm_pid", 0))
                 .append(" uid=").append(pr.getString("dm_uid", ""))
                 .append(" hb=").append(pr.getLong("dm_hb", 0))
                 .append(" ago=").append(dmAgo).append("sn")
+                .append(" sorgu=").append(dmQAge).append("sn once")
                 .append(" ver=").append(pr.getString("dm_ver", "")).append('\n');
         sb.append("uykuengel: ").append(KeepAwake.isEnabled(c) ? "ACIK" : "kapali")
                 .append(" | ").append(KeepAwake.summary(c)).append('\n');

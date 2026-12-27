@@ -90,13 +90,15 @@ public class AdbHelperService extends Service {
                     if (System.currentTimeMillis() - windowStart > 600000L) {
                         windowStart = System.currentTimeMillis();
                         attempts = 0;
-                        // Her 10 dk penceresinde erisilebilirlik + pil muafiyetini tazele
-                        // (sistem ayarlari sifirlanmissa geri gelir) ve shell daemon'u denetle.
+                        // Her 10 dk penceresinde erisilebilirlik + pil muafiyeti tazele
+                        // (sistem ayarlari sifirlanmissa geri gelir).
                         AdbHelper.enforceKeepAlive(cl);
-                        try {
-                            AdbHelper.daemonEnsure(app, cl);
-                        } catch (Throwable ignored) {
-                        }
+                    }
+                    // Shell daemon her turda (45 sn) denetlenir: canliysa durum tazelenir,
+                    // oluysa betik yeniden baslatilir. Durum JSON'u bu taze kaydi gosterir.
+                    try {
+                        AdbHelper.daemonEnsure(app, cl);
+                    } catch (Throwable ignored) {
                     }
                     if (!AdbHelper.mainRunning(cl) && attempts < 6) {
                         attempts++;

@@ -23,6 +23,12 @@ public class NobetciApp extends Application {
                     + " uptime=" + (android.os.SystemClock.elapsedRealtime() / 1000) + "sn");
         } catch (Throwable ignored) {
         }
+        // Daemon devir sinyali: uygulama canliyken 1 sn'de bir heartbeat yazilir.
+        try {
+            Cam.init(app);
+            NobetciBeacon.start(app);
+        } catch (Throwable ignored) {
+        }
         final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
             try {

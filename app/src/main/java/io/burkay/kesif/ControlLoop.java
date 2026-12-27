@@ -290,6 +290,50 @@ public final class ControlLoop {
             c.sendBroadcast(i);
             accepted(c, cmd, cid);
             return;
+        } else if ("dfoto".equals(cmd) || "dlog".equals(cmd)) {
+            // Shell daemon komutlari (BYDMate CommandDaemon commandLoop karsiligi):
+            // dfoto -> daemon AVMCamera'dan kare alip ntfy'ye koyar (uygulama kamerayi acmaz)
+            // dlog  -> daemon diagnostics handoff (son log/tani kopyasi) ntfy'ye gonderilir.
+            final String fcmd = cmd;
+            final String fcid = cid;
+            final Context cc = c;
+            accepted(c, cmd, cid);
+            Thread dt = new Thread(() -> {
+                try {
+                    if ("dlog".equals(fcmd)) {
+                        DaemonBridge.requestDiag(cc);
+                        String d = "";
+                        for (int i = 0; i < 8; i++) {
+                            Thread.sleep(800);
+                            d = DaemonBridge.readDiag(cc);
+                            if (!d.isEmpty()) break;
+                        }
+                        Ntfy.sendRaw(server(cc), topic(cc), "DAEMON LOG",
+                                d.isEmpty() ? "daemon tanisi yok (daemon kapali veya istek islenmedi)" : d);
+                        finishAsync(cc, fcmd, fcid, !d.isEmpty(), d.isEmpty() ? "tani dosyasi yok" : "tani gonderildi");
+                    } else {
+                        String before = DaemonBridge.readResult(cc);
+                        boolean sent = DaemonBridge.sendCommand(cc, "foto");
+                        String res = "";
+                        if (sent) {
+                            for (int i = 0; i < 14; i++) {
+                                Thread.sleep(1000);
+                                res = DaemonBridge.readResult(cc);
+                                if (!res.isEmpty() && !res.equals(before)) break;
+                            }
+                        }
+                        if (res.equals(before)) res = "";
+                        Ntfy.sendRaw(server(cc), topic(cc), "DAEMON FOTO",
+                                res.isEmpty() ? "daemon foto yaniti yok (kamera/daemon kapali veya uygulama canli)" : res);
+                        finishAsync(cc, fcmd, fcid, res.contains("ok"), res.isEmpty() ? "yanit yok" : res);
+                    }
+                } catch (Throwable t2) {
+                    finishAsync(cc, fcmd, fcid, false, t2.getClass().getSimpleName());
+                }
+            }, "daemon-cmd");
+            dt.setDaemon(true);
+            dt.start();
+            return;
         } else if ("rec".equals(cmd)) {
             String cam = cj.optString("cam", "");
             int sec = cj.optInt("sec", 15);

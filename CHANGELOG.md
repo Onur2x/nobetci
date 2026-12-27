@@ -1,5 +1,34 @@
 # CHANGELOG
 
+## 2026-12-28 — BYDMate uyarlamasi: shell daemon wake lock, devir, kamera, ag, komut koprusu
+
+- **Daemon cekirdegi (`io.burkay.kesif.daemon`):** `DaemonConfig`, `ParkWakePolicy` (30 dk park
+  penceresi, sinirsiz wake lock yok, 12V guvenlik siniri, 5→300 sn backoff, suspend olcumu),
+  `PowerWakeLock` (ServiceManager power + IPowerManager reflection, sysfs fallback),
+  `AppBeacon`/`NobetciBeacon` (uygulama canli sinyali), `AppSupervisor` (pidof + 120 sn stale
+  beacon → `am start`, 60 sn cooldown), `NvFrame` + `MotionDetector` (3x3 bolge, zone_mask, gece
+  faktoru, 60 sn cooldown), `AvmCameraGrabber` (bmmcamera.jar PathClassLoader, 5120x960 strip →
+  2x2 grid JPEG, 48x36 luma), `CameraSource`/`DaemonFrame`/`Shell`/`DaemonNtfy` (gercek HTTP)/
+  `NetMonitor` (WiFi acik ≠ internet, LTE/WiFi ayri)/`EventStore` (olay + kuyruk, 200 olay /
+  64 MB trim)/`DiagHandoff`/`PowerControl`.
+- **`NobetciDaemon`:** tek dongude wake lock, conf reload, suspend olcumu, park penceresi,
+  beacon/devir, supervisor, handoff, WiFi keepalive (opt-in 60 sn), ag izleme, kamera+hareket
+  (preRing 2 + post 3 kare), kuyruk gonderimi; dosya tabanli komut koprusu (`durum`/`foto` →
+  `ok ...`/`hata: ...`); state'e 40+ yeni alan; `--conf=` argumani.
+- **Launcher (`tools/nobetci_daemon.sh` + asset):** `--conf` aktarimi, `*.conf.app` kopyalama,
+  30 sn APK degisimi watcher'i (TERM/KILL → respawn), 5 MB log rotasyonu, stray kill, restart
+  3 sn / 30 dk'da 3.
+- **Uygulama:** `NobetciApp` beacon baslatir; `Cam.ensureOpen` daemon kamera lease'ini (15 sn)
+  kontrol eder; `DaemonBridge` conf/cmd/result/lease/diag koprusu; `AdbHelper.daemonDeploy`
+  conf push eder, `daemonQuery` yeni alanlari prefs'e yazar; `Status` 25 yeni `dm*` alani +
+  `shellDaemonGuc:`; `ControlLoop` `dfoto`/`dlog` komutlari.
+- **PWA:** `docs/index.html` Sistem panelinde `Daemon fotoğrafı (shell)` ve `Daemon tanı logu`
+  dugmeleri; `docs/sw.js` CACHE `nobetci-v31`. Eski ID/JS'ler korundu.
+- **Test:** `DaemonCoreTest` (13 test) + mevcut `NobetciDaemonTest`; `:app:testDebugUnitTest` +
+  `:app:assembleDebug` BUILD SUCCESSFUL; `ci_guard` gecti. **Cihaz testleri (A–J) NOT_TESTED**.
+- Dokumanlar: `SHELL_DAEMON_IMPLEMENTATION.md` (BYDMate uyarlamasi bolumu), `DEVICE_TEST_MATRIX.md`
+  (A–J tablosu, T1.9 log siniri gercek davranisa gore duzeltildi), `CHANGELOG.md`.
+
 ## 2026-12-27 — Daemon olum teshisi, ADB/RSA bekleme duzeltmesi, yeni durum alanlari
 
 - **GOREV 1 — daemon olum teshisi:**

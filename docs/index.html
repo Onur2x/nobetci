@@ -512,7 +512,12 @@
     <div class="btnrow">
       <button id="keepAwakeBtn" class="btn-soft">Uyku engelle (aç/kapat)</button>
     </div>
-    <div class="hint" id="keepAwakeHint">Uyku engeli kapalı. Açınca araçtaki uygulama AP hold ve BYD HAL keep-awake yollarını dener; izin yoksa bunu dürüstçe bildirir. 12V akü düşerse otomatik kapanır. Araçtaki uygulamanın güncel sürüm olması gerekir.</div>
+    <div class="hint" id="keepAwakeHint">Uyku engeli kapalı. Açınca araçtaki uygulama AP hold ve BYD HAL keep-awake yollarını dener; izin yoksa bunu dürüstçe bildirir. 12V akü düşerse otomatik kapanır. Araçtaki uygulamanın güncel sürümü olması gerekir.</div>
+    <div class="btnrow">
+      <button id="daemonFotoBtn" class="btn-soft">Daemon fotoğrafı (shell)</button>
+      <button id="daemonLogBtn" class="btn-soft">Daemon tanı logu</button>
+    </div>
+    <div class="hint" id="daemonHint">Shell daemon uygulamadan bağımsız kameradan kare alıp ntfy'ye koyar; uygulama canlıyken kamera uygulamada kalır. Tanı logu daemon loglarının son halini gönderir.</div>
     <pre id="verBox" class="diag" style="display:block">Sürümler: yükleniyor…</pre>
     <div class="btnrow">
       <select id="clearWhat">
@@ -1647,6 +1652,34 @@ $('#keepAwakeBtn').onclick = async () => {
     if(box){ box.style.display = 'block'; box.textContent = '[UYKU ENGEL] istek gönderildi, yanıt bekleniyor…'; }
     diagWaitUntil = Date.now() + 30000;
     setTimeout(() => poll(), 1500);
+  }catch(err){
+    if(h) h.textContent = 'Gönderilemedi: ' + err.message;
+  }finally{
+    setTimeout(() => { btn.disabled = false; }, 5000);
+  }
+};
+
+$('#daemonFotoBtn').onclick = async () => {
+  const btn = $('#daemonFotoBtn');
+  const h = $('#daemonHint');
+  btn.disabled = true;
+  try{
+    await sendCmd({cmd:'dfoto'});
+    if(h) h.textContent = 'Shell daemon fotoğraf isteği gönderildi; kamera karesi ntfy bildirimi olarak gelir (uygulama kapalıysa veya daemon devraldıysa).';
+  }catch(err){
+    if(h) h.textContent = 'Gönderilemedi: ' + err.message;
+  }finally{
+    setTimeout(() => { btn.disabled = false; }, 5000);
+  }
+};
+
+$('#daemonLogBtn').onclick = async () => {
+  const btn = $('#daemonLogBtn');
+  const h = $('#daemonHint');
+  btn.disabled = true;
+  try{
+    await sendCmd({cmd:'dlog'});
+    if(h) h.textContent = 'Daemon tanı logu istendi; handoff dosyası ntfy bildirimi olarak gelir.';
   }catch(err){
     if(h) h.textContent = 'Gönderilemedi: ' + err.message;
   }finally{

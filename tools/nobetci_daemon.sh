@@ -1,8 +1,15 @@
 #!/system/bin/sh
-# Nobetci shell UID daemon launcher/wrapper (Asama 1: wake lock yok).
-# start|run|stop|status. Olum sonrasi kanit dosyalari (.state/.pid/.log/.err)
-# silinmez; her denemenin cikis kodu/nedeni ve restart sayaci .life dosyasinda
-# tutulur, onceki yasam kaydi .life.prev olarak saklanir.
+# Nobetci shell UID daemon launcher/watchdog (BYDMate start_voltflow_cmd.sh mimarisi).
+# start|run|stop|status.
+#  - daemon Context'siz app_process ile arka planda calisir (CLASSPATH=<apk>)
+#  - watcher 30 sn'de bir pm path'i kontrol eder; APK degisince daemon'u oldurur
+#    ve yeni APK'dan yeniden baslatir (yeni kod devreye girer)
+#  - /storage/emulated/0/Android/data/<pkg>/files/nobetci_daemon.conf.app
+#    (uygulamanin yazdigi yapilandirma) her turda /data/local/tmp/nobetci_daemon.conf'a kopyalanir
+#  - tek kopya: PIDF'deki PID + /proc cmdline dogrulamasi; eski stray daemon kill
+#  - olum sonrasi kanit dosyalari (.state/.pid/.log/.err) silinmez; cikis kodu/nedeni
+#    ve restart sayaci .life'ta, onceki yasam .life.prev'te tutulur
+#  - log 5 MB'i asinca .log.1'e rotasyon (truncate yok)
 
 PKG="io.burkay.kesif"
 CLS="io.burkay.kesif.daemon.NobetciDaemon"
@@ -20,8 +27,11 @@ STOPF="$DIR/nobetci_daemon.stop"
 LIFE="$DIR/nobetci_daemon.life"
 LIFEP="$DIR/nobetci_daemon.life.prev"
 WRAPF="$DIR/nobetci_daemon.wrap"
+CONF="$DIR/nobetci_daemon.conf"
+APP_CONF="/storage/emulated/0/Android/data/$PKG/files/nobetci_daemon.conf.app"
 MAX_RESTART=3
 RESTART_WINDOW=1800
+MAX_LOG=5242880
 MAX_ERR=65536
 
 log() {
@@ -45,13 +55,11 @@ read_pid() {
     cat "$PIDF" 2>/dev/null | tr -d ' \r\n'
 }
 
-# file_val <dosya> <anahtar>: key=deger satirindan degeri okur (bos ise bos).
 file_val() {
     [ -f "$1" ] || return 0
     sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1 | tr -d '\r\n'
 }
 
-# capture_state <dosya>: daemon state dosyasindaki son degerleri L_* degiskenlerine alir.
 capture_state() {
     [ -f "$1" ] || return 0
     v=$(file_val "$1" hb); [ -n "$v" ] && L_HB="$v"
@@ -59,6 +67,20 @@ capture_state() {
     v=$(file_val "$1" pid); [ -n "$v" ] && L_DPID="$v"
     v=$(file_val "$1" uid); [ -n "$v" ] && L_DUID="$v"
     v=$(file_val "$1" ver); [ -n "$v" ] && L_VER="$v"
+}
+
+copy_app_conf() {
+    if [ -f "$APP_CONF" ]; then
+        cp -f "$APP_CONF" "$CONF.tmp" 2>/dev/null && chmod 600 "$CONF.tmp" 2>/dev/null && mv -f "$CONF.tmp" "$CONF" 2>/dev/null
+    fi
+}
+
+rotate_log_if_needed() {
+    ls=$(wc -c < "$LOG" 2>/dev/null | tr -d ' \r\n')
+    if [ -n "$ls" ] && [ "$ls" -gt "$MAX_LOG" ] 2>/dev/null; then
+        mv -f "$LOG" "$LOGP" 2>/dev/null
+        log "log 5MB'i asti, .log.1'e donduruldu"
+    fi
 }
 
 write_life() {
@@ -86,9 +108,17 @@ do_start() {
         echo "already running pid=$old"
         return 0
     fi
-    # Eski PID dosyasini kanit olarak sakla (silme).
     if [ -f "$PIDF" ]; then mv -f "$PIDF" "$PIDP" 2>/dev/null; fi
+    # Eski stray daemon sureclerini temizle (tek kopya).
+    for p in /proc/[0-9]*; do
+        pid=${p#/proc/}
+        [ "$pid" = "$$" ] && continue
+        if [ -r "$p/cmdline" ] && tr '\0' ' ' < "$p/cmdline" 2>/dev/null | grep -q "$NAME"; then
+            kill -TERM "$pid" 2>/dev/null
+        fi
+    done
     rm -f "$STOPF"
+    copy_app_conf
     setsid sh "$0" run >/dev/null 2>&1 </dev/null &
     sleep 1
     old=$(read_pid)
@@ -118,7 +148,9 @@ do_run() {
     L_STATE="running"
     L_WINDOW_START=$L_STARTED
 
-    # Onceki yasam kaydini sakla ve devral (son cikis / son heartbeat kaniti).
+    # Android 12+ phantom process kisiti (Android 10'da zararsiz; hata olsa da devam).
+    /system/bin/device_config put activity_manager max_phantom_processes 2147483647 >/dev/null 2>&1
+
     if [ -f "$LIFE" ]; then
         cp -f "$LIFE" "$LIFEP" 2>/dev/null
         log "onceki yasam kaydi: $(tr '\n' ' ' < "$LIFEP" 2>/dev/null | cut -c1-400)"
@@ -139,7 +171,6 @@ do_run() {
         fi
     fi
 
-    # Onceki calismadan kalan korunmus state/pid dosyalarini arsivle.
     if [ -f "$STATE" ]; then
         capture_state "$STATE"
         log "korunan onceki state: $(tr '\n' ' ' < "$STATE" 2>/dev/null | cut -c1-300)"
@@ -156,6 +187,7 @@ do_run() {
             log "stop isareti, cikiliyor"
             exit 0
         fi
+        copy_app_conf
         APK=$(pm path "$PKG" 2>/dev/null | sed -n 's/^package://p' | head -1)
         if [ -z "$APK" ]; then
             L_STATE="noapk"
@@ -168,31 +200,54 @@ do_run() {
         fi
         L_APK="$APK"
 
-        # Onceki denemenin kanitlarini arsivle (silme); yeni deneme temiz baslar.
         if [ -f "$PIDF" ]; then mv -f "$PIDF" "$PIDP" 2>/dev/null; fi
         if [ -f "$STATE" ]; then
             capture_state "$STATE"
             mv -f "$STATE" "$STATEP" 2>/dev/null
         fi
-        # stderr dosyasi append edilir; 64 KB'i asarsa .err.1'e tasinir.
         es=$(wc -c < "$ERR" 2>/dev/null | tr -d ' \r\n')
         if [ -n "$es" ] && [ "$es" -gt "$MAX_ERR" ] 2>/dev/null; then
             mv -f "$ERR" "$ERRP" 2>/dev/null
         fi
         eb=$(wc -c < "$ERR" 2>/dev/null | tr -d ' \r\n')
         [ -n "$eb" ] || eb=0
+        rotate_log_if_needed
 
         L_STATE="running"
         write_life
-        log "baslatiliyor apk=$APK wrapper=$L_WRAPPER release=$(getprop ro.build.version.release 2>/dev/null) sdk=$(getprop ro.build.version.sdk 2>/dev/null)"
-        CLASSPATH="$APK" app_process /system/bin --nice-name="$NAME" "$CLS" --wrapper="$L_WRAPPER" >> "$LOG" 2>> "$ERR" </dev/null
+        log "baslatiliyor apk=$APK wrapper=$L_WRAPPER conf=$CONF release=$(getprop ro.build.version.release 2>/dev/null) sdk=$(getprop ro.build.version.sdk 2>/dev/null)"
+        CLASSPATH="$APK" app_process /system/bin --nice-name="$NAME" "$CLS" --wrapper="$L_WRAPPER" --conf="$CONF" >> "$LOG" 2>> "$ERR" </dev/null &
+        DAEMON_PID=$!
+        L_DPID="$DAEMON_PID"
+        write_life
+
+        # Watcher: 30 sn'de bir APK degisti mi? Degistiyse daemon'u oldur (yeni APK'dan respawn).
+        (
+            while kill -0 "$DAEMON_PID" 2>/dev/null; do
+                sleep 30
+                copy_app_conf
+                NOW_APK=$(pm path "$PKG" 2>/dev/null | sed -n 's/^package://p' | head -1)
+                if [ -n "$NOW_APK" ] && [ "$NOW_APK" != "$APK" ]; then
+                    log "APK changed, restarting daemon for new code (old=$APK new=$NOW_APK)"
+                    kill -TERM "$DAEMON_PID" 2>/dev/null
+                    sleep 2
+                    kill -KILL "$DAEMON_PID" 2>/dev/null
+                    break
+                fi
+                if [ -f "$STOPF" ]; then break; fi
+            done
+        ) &
+        WATCH_PID=$!
+
+        wait "$DAEMON_PID"
         rc=$?
+        kill "$WATCH_PID" 2>/dev/null
+        wait "$WATCH_PID" 2>/dev/null
         ea=$(wc -c < "$ERR" 2>/dev/null | tr -d ' \r\n')
         [ -n "$ea" ] || ea=0
 
         L_EXIT_AT=$(date +%s)
         L_EXIT_CODE="$rc"
-        # Daemon olurken STATE dosyasi yerinde kaldiysa son heartbeat kanitini al.
         capture_state "$STATE"
         if [ "$ea" -gt "$eb" ] 2>/dev/null; then
             log "stderr son: $(tail -n 20 "$ERR" 2>/dev/null | tr '\n' ' ' | cut -c1-600)"
@@ -231,8 +286,8 @@ do_run() {
             exit 1
         fi
         write_life
-        log "daemon cikti rc=$rc neden=$reason, $L_RESTARTS/$MAX_RESTART kez 5 sn sonra yeniden denenecek"
-        sleep 5
+        log "daemon cikti rc=$rc neden=$reason, $L_RESTARTS/$MAX_RESTART kez 3 sn sonra yeniden denenecek"
+        sleep 3
     done
 }
 
@@ -248,7 +303,6 @@ do_stop() {
         done
         if is_daemon_pid "$old"; then kill -KILL "$old" 2>/dev/null; fi
     fi
-    # Artakalan daemon surecleri (sinif adi eslesmesi).
     for p in /proc/[0-9]*; do
         pid=${p#/proc/}
         [ "$pid" = "$$" ] && continue
@@ -256,7 +310,6 @@ do_stop() {
             kill -TERM "$pid" 2>/dev/null
         fi
     done
-    # Wrapper surecini da durdur (STOPF ile kendisi de cikar).
     w=$(cat "$WRAPF" 2>/dev/null | tr -d ' \r\n')
     [ -n "$w" ] || w=$(file_val "$LIFE" wrapper)
     if is_wrapper_pid "$w"; then
@@ -265,7 +318,6 @@ do_stop() {
         if is_wrapper_pid "$w"; then kill -KILL "$w" 2>/dev/null; fi
     fi
     rm -f "$PIDF"
-    # STATE bilincli olarak silinmez: son heartbeat/olum kaniti korunur.
     echo stopped
 }
 

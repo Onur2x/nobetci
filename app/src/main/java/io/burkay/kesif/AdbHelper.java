@@ -669,6 +669,7 @@ public final class AdbHelper {
     // ---------- Shell UID daemon (Asama 1) ----------
     static final String DAEMON_SCRIPT = "/data/local/tmp/nobetci_daemon.sh";
     static final String DAEMON_LOG = "/data/local/tmp/nobetci_daemon.log";
+    static final String DAEMON_CONF = "/data/local/tmp/nobetci_daemon.conf";
 
     /** APK icindeki nobetci_daemon.sh betigini /data/local/tmp'ye birakir (shell uid). */
     public static String daemonDeploy(Context c, AdbClient cl) {
@@ -698,6 +699,15 @@ public final class AdbHelper {
             }
             if (!cl.push(tmp, DAEMON_SCRIPT, 30000)) return "script aktarilamadi";
             cl.shell("chmod 755 " + DAEMON_SCRIPT, T);
+            // Guncel yapilandirma (ayarlar) daemon'a tasinir (BYDMate conf akisi).
+            try {
+                DaemonBridge.writeConf(c);
+                File cf = DaemonBridge.confFile(c);
+                if (cf != null && cf.isFile() && cl.push(cf, DAEMON_CONF, 15000)) {
+                    cl.shell("chmod 600 " + DAEMON_CONF, T);
+                }
+            } catch (Throwable ignored) {
+            }
             return "ok";
         } catch (Throwable t) {
             return "hata: " + t.getClass().getSimpleName();
@@ -786,6 +796,32 @@ public final class AdbHelper {
         String apk = daemonKvAny(st, "apk");
         long exitAt = daemonLong(st, "exit_at", 0);
         boolean hasExit = st != null && daemonKv(st, "exit_code") != null;
+        // BYDMate CommandDaemon durum alanlari (guc/kamera/ag/kuyruk/supervisor).
+        String ws = daemonKvAny(st, "wake_lock");
+        String wlBackend = daemonKvAny(st, "wl_backend");
+        String parkRem = daemonKvAny(st, "park_remaining_sec");
+        String suspMs = daemonKvAny(st, "suspended_ms");
+        String suspFrozen = daemonKvAny(st, "suspended_frozen_ms");
+        String suspRep = daemonKvAny(st, "suspend_reports");
+        String appAlive = daemonKvAny(st, "app_alive");
+        String beaconAge = daemonKvAny(st, "app_beacon_age");
+        String takeover = daemonKvAny(st, "takeover");
+        String camState = daemonKvAny(st, "camera");
+        String camFrames = daemonKvAny(st, "camera_frames");
+        String camFails = daemonKvAny(st, "camera_fails");
+        String camBytes = daemonKvAny(st, "camera_last_bytes");
+        String camCapMs = daemonKvAny(st, "camera_last_capture_ms");
+        String motionTrig = daemonKvAny(st, "motion_triggers");
+        String events = daemonKvAny(st, "events");
+        String queued = daemonKvAny(st, "queued");
+        String queueSent = daemonKvAny(st, "queue_sent");
+        String netHttp = daemonKvAny(st, "net_http");
+        String netWifi = daemonKvAny(st, "net_wifi");
+        String netLte = daemonKvAny(st, "net_lte");
+        String netFails = daemonKvAny(st, "net_fails");
+        String relaunch = daemonKvAny(st, "relaunch");
+        String handoffs = daemonKvAny(st, "handoffs");
+        String appCmd = daemonKvAny(st, "app_cmd");
         SharedPreferences pr = prefs(c);
         if (pr != null) {
             SharedPreferences.Editor e = pr.edit();
@@ -807,6 +843,31 @@ public final class AdbHelper {
             e.putString("dm_apk", apk);
             e.putLong("dm_exit_at", exitAt);
             e.putString("dm_err_tail", clipTail(errTail, 220));
+            e.putString("dm_wake_lock", ws);
+            e.putString("dm_wl_backend", wlBackend);
+            e.putString("dm_park_remaining_sec", parkRem);
+            e.putString("dm_suspended_ms", suspMs);
+            e.putString("dm_suspended_frozen_ms", suspFrozen);
+            e.putString("dm_suspend_reports", suspRep);
+            e.putString("dm_app_alive", appAlive);
+            e.putString("dm_app_beacon_age", beaconAge);
+            e.putString("dm_takeover", takeover);
+            e.putString("dm_camera_state", camState);
+            e.putString("dm_camera_frames", camFrames);
+            e.putString("dm_camera_fails", camFails);
+            e.putString("dm_camera_last_bytes", camBytes);
+            e.putString("dm_camera_last_capture_ms", camCapMs);
+            e.putString("dm_motion_triggers", motionTrig);
+            e.putString("dm_events", events);
+            e.putString("dm_queued", queued);
+            e.putString("dm_queue_sent", queueSent);
+            e.putString("dm_net_http", netHttp);
+            e.putString("dm_net_wifi", netWifi);
+            e.putString("dm_net_lte", netLte);
+            e.putString("dm_net_fails", netFails);
+            e.putString("dm_relaunch", relaunch);
+            e.putString("dm_handoffs", handoffs);
+            e.putString("dm_app_cmd", appCmd);
             e.apply();
         }
         StringBuilder sb = new StringBuilder();
@@ -826,6 +887,25 @@ public final class AdbHelper {
                         .append(" life=").append(lifeState.isEmpty() ? "?" : lifeState);
             }
         }
+        sb.append("\nGuc: wl=").append(ws.isEmpty() ? "?" : ws)
+                .append(" backend=").append(wlBackend.isEmpty() ? "?" : wlBackend)
+                .append(" parkKalan=").append(parkRem.isEmpty() ? "?" : parkRem).append("sn")
+                .append(" suspend=").append(suspMs.isEmpty() ? "?" : suspMs).append("ms")
+                .append(" donma=").append(suspFrozen.isEmpty() ? "?" : suspFrozen).append("ms")
+                .append(" app=").append(appAlive.isEmpty() ? "?" : appAlive)
+                .append(" devir=").append(takeover.isEmpty() ? "?" : takeover)
+                .append(" kamera=").append(camState.isEmpty() ? "?" : camState)
+                .append("/").append(camFrames.isEmpty() ? "0" : camFrames)
+                .append(" kare=").append(camBytes.isEmpty() ? "0" : camBytes).append("B")
+                .append(" sure=").append(camCapMs.isEmpty() ? "?" : camCapMs).append("ms")
+                .append(" hareket=").append(motionTrig.isEmpty() ? "0" : motionTrig)
+                .append(" olay=").append(events.isEmpty() ? "0" : events)
+                .append(" kuyruk=").append(queued.isEmpty() ? "0" : queued)
+                .append(" net=").append(netHttp.isEmpty() ? "?" : netHttp)
+                .append(" wifi=").append(netWifi.isEmpty() ? "?" : netWifi)
+                .append(" lte=").append(netLte.isEmpty() ? "?" : netLte)
+                .append(" relaunch=").append(relaunch.isEmpty() ? "0" : relaunch)
+                .append(" handoff=").append(handoffs.isEmpty() ? "0" : handoffs);
         if (tail != null && !tail.trim().isEmpty()) {
             sb.append("\nSon log:\n").append(tail.trim());
         }

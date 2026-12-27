@@ -187,3 +187,113 @@
    `diagAdbComplete` uygun deger, `adbWaitReason`, `adbPromptDetected`.
 7. RSA penceresi acikken `Status.diag` icinde `otoTarama:` satiri; `adbPromptDetected:true`,
    `adbPromptApproved` tiklama sonucu; basarisizsa `OTO` ntfy mesajinda neden.
+
+## BYDMate uyarlamasi — wake lock, devir, kamera, ag, olay/kuyruk, komut koprusu
+
+Referans: `scroodge/BYDMate-own` (`CommandDaemon.kt`, `AppSupervisor.kt`, `DiagnosticsHandoff.kt`,
+`start_voltflow_cmd.sh`, `BmmCameraGrabber.kt`, `NvFrame.kt`, `CameraSnapshotUpload.kt`,
+`DaemonDurableIngress.kt`). Yalniz Nöbetçi'ye uygun bilesenler alindi; bilinmeyen API argumanlari
+tahmin edilmedi. **Tumu NOT_TESTED** — cihaz testleri `DEVICE_TEST_MATRIX.md` A–J satirlarinda.
+
+### Daemon cekirdegi (`app/src/main/java/io/burkay/kesif/daemon/`)
+
+- `DaemonConfig` — conf dosyasi (`key=value`, `#` yorum). Varsayilanlar: `park_wake_window_ms`
+  1800000 (30 dk), `net_interval_ms` 60000, `http_timeout_ms` 5000, `backoff_base_ms` 5000,
+  `backoff_max_ms` 300000, `wifi_keepalive` 0 (acilirsa en fazla 60 sn'de bir), `camera_interval_ms`
+  4000, `motion_cooldown_ms` 60000, `motion_sens` 25, `zone_mask` 511, `night_adapt` 1,
+  `pre_frames` 2, `post_frames` 3, `event_max` 200, `event_max_bytes` 64 MB, `jpeg_quality` 85,
+  `camera_timeout_ms` 6000, `supervisor_interval_ms` 30000, `supervisor_cooldown_ms` 60000,
+  `app_alive_ttl_ms` 20000, `app_live_ttl_ms` 5000, `app_stale_ttl_ms` 120000, `app_pkg`
+  `io.burkay.kesif`, `handoff_dir` `.../files/diagnostics`, ntfy server/topic. `load()` degerleri
+  guvenli araliklara kirpar; bilinmeyen anahtarlar yok sayilir. Degisiklikte `cfg_reloads` artar.
+- `ParkWakePolicy` — sınırsız wake lock YOK: park penceresi (en fazla 30 dk) yalnizca guc
+  kapanma gozleminde bir kez acilir, ekran acilinca sifirlanir; `shouldHoldWakeLock(now, power,
+  interactive, parkedUntil)`; 12V guvenlik siniri; `deepSleepMs`, `backoffMs` (5 sn → 300 sn
+  ust sinir), `suspendedSinceLast` (elapsedRealtime - uptimeMillis farki = gercek suspend olcumu),
+  `shouldRefreshWifiKeepalive` (opt-in + >= 60 sn).
+- `PowerWakeLock` — `ServiceManager.getService("power")` → `IPowerManager$Stub.asInterface` →
+  reflection `acquireWakeLock` (>= 6 arguman: IBinder, int PARTIAL_WAKE_LOCK=0x1, tag
+  `nobetci_daemon`, pkg `com.android.shell`, null, null, ...) / `releaseWakeLock(token, 0)`;
+  olmazsa sysfs fallback (`/sys/power/wake_lock`); `release()` her yolda (shutdown hook, cokme
+  olsa bile `finally`/hook) cagrilir. API basarisi AP uyanikligi kaniti degildir; asil kanit
+  `interactive` + `suspended_ms` olcumudur. Tanilama `wl_diag` state satirina yazilir.
+- `AppBeacon` — uygulamanin yazdigi `nobetci_heartbeat` epoch ms dosyasinin yasi; `isFresh`.
+  `NobetciBeacon` (uygulama) 1 sn'de bir tmp+rename ile yazar; uygulama sureci yoksa dosya
+  bayatlar → daemon devralir (`takeover=1`).
+- `AppSupervisor` — 30 sn'de bir `pidof io.burkay.kesif`; uygulama yoksa veya beacon
+  `app_stale_ttl_ms` (120 sn) eskimisse `am start -n io.burkay.kesif/.MainActivity`; 60 sn
+  cooldown; `relaunch`, `relaunch_last`.
+- `MotionDetector` — 3x3 bolge (zone_mask, 511 = tum bolgeler), parlaklik farki, gece faktoru
+  (`night_adapt`), `motion_cooldown_ms` (60 sn) cooldown. `NvFrame` — BYDMate 5120x960 surround
+  strip → 2x2 grid 2560x1920 (NV21) + 48x36 luma thumbnail; `stripToGrid`, `lumaThumbGrid`,
+  `isSurroundStrip`, `gridWidth/Height`, `nv21Size`.
+- `AvmCameraGrabber` / `CameraSource` / `DaemonFrame` — `bmmcamera.jar` PathClassLoader;
+  `AVMCamera.open(id)` fallback (bu araçta null olabiliyor; `open()` id=1 yolu); preview
+  Proxy ile `enablePreviewCallback(0)` + `startPreview`; strip → grid → `YuvImage` JPEG
+  (`jpeg_quality`); `finally` cleanup. Kamera lease: kare alinirken `nobetci_camera_lease`
+  epoch ms yazilir; uygulama `Cam.ensureOpen` bu 15 sn TTL icinde kamerayi acmaz (ayni kamerayi
+  iki surec acmaz).
+- `EventStore` — `events/olay_<ts>/` (`meta.txt` + `olay.jpg`), preRing 2 + postFrames 3 kare,
+  `event_max` 200 / `event_max_bytes` 64 MB trim (en az 1 korunur), kuyruk (`queue/`),
+  `markSent`; atomik yazim.
+- `DaemonNtfy` — gercek HTTP POST/PUT ntfy (`https://ntfy.adminforge.de`, topic
+  `nobetci-brky-8k3v7q`), istek zaman asimi `http_timeout_ms`; `NetMonitor` — HTTP
+  `/v1/health` erisim testi, `wifiOn` (`settings get global wifi_on`), `cellState`
+  (`mDataConnectionState`), WiFi acik ≠ internet; WiFi/LTE ayri; 60 sn aralik + backoff.
+- `Shell` — `sh -c` zaman asimli calistirma; `DiagHandoff` — `daemon_log.request` →
+  `daemon_log.txt` (son ~200 KB kuyruk), `requestDiag`/`readDiag`.
+- `NobetciDaemon` dongusu (5 sn heartbeat): state/log/wakelock, conf reload, suspend olcumu,
+  park penceresi + wake lock, beacon + devir, supervisor, DiagHandoff, WiFi keepalive, ag izleme,
+  kamera + hareket, preRing/post arsiv, `drainQueue`, `handleAppCommand`. Ek state alanlari:
+  `wake_lock`, `wl_backend`, `wl_acquired_ms`, `wl_held_total_ms`, `park_until`,
+  `park_remaining_sec`, `interactive`, `suspended_ms`, `suspended_frozen_ms`, `suspend_reports`,
+  `app_beacon_age`, `app_alive`, `takeover`, `camera`, `camera_frames`, `camera_fails`,
+  `camera_last_bytes`, `camera_last_ms`, `camera_last_capture_ms`, `motion_triggers`, `events`,
+  `queued`, `queue_sent`, `queue_last_bytes`, `net_http`, `net_wifi`, `net_lte`, `net_fails`,
+  `net_next_ms`, `wifi_keepalive`, `wifi_keepalive_last_ms`, `relaunch`, `relaunch_last`,
+  `supervisor`, `handoffs`, `cfg_reloads`, `wl_diag`, `app_cmd`, `app_cmd_count`.
+- Komut koprusu: `/storage/emulated/0/Android/data/io.burkay.kesif/files/nobetci_daemon.cmd`
+  (`komut\n<epochMs>\n`; `durum`/`foto`) → daemon `nobetci_daemon.result`
+  (`<stamp>\n<res>\n`; `ok durum alindi` / `ok foto WxH NB sure=Nms ntfy=...` / `hata: ...`).
+  `foto` alinirken lease yazilir, ntfy'ye kare gonderilir, kuyruk/olay deposuna eklenir.
+
+### Launcher (`tools/nobetci_daemon.sh` + asset kopyasi, birebir ayni, LF)
+
+- `app_process ... --conf=$CONF --wrapper=$WRAPPER &` arka plan; watcher subshell 30 sn'de bir
+  `pm path` APK degisimi → TERM/KILL → yeni APK'dan respawn (`apk=` guncellenir).
+- `copy_app_conf`: her turda + watcher'da
+  `/storage/emulated/0/Android/data/io.burkay.kesif/files/nobetci_daemon.conf.app` →
+  `/data/local/tmp/nobetci_daemon.conf` (sahiplik/izin uygulama yazdiysa okunur; okunamazsa
+  eski conf kalir).
+- Log > 5 MB → `.log.1` (truncate yok); daemon ici rotasyon 512 KB (eski davranis korunur).
+- Restart 3 sn / 30 dk'da 3; `device_config put activity_manager max_phantom_processes
+  2147483647`; stray daemon kill; `status` onceki alanlar + yeni state alanlari.
+
+### Uygulama tarafi
+
+- `NobetciApp.onCreate`: `Cam.init(app)` + `NobetciBeacon.start(app)` (uygulama canli sinyali).
+- `DaemonBridge`: `CONF_APP`, `CONF` (`/data/local/tmp/nobetci_daemon.conf`), `CMD_FILE`,
+  `RESULT_FILE`, `LEASE_FILE` (`nobetci_camera_lease`), `DIAG_DIR`, `buildConf` (prefs `ayar`:
+  `daemon_wake_lock`, `daemon_net`, `daemon_wifi_keepalive`, `daemon_motion`, `daemon_supervisor`,
+  `daemon_park_dk` 1..30, `daemon_cam_ms` >= 1000, `sens`, `Motion.zoneMask`, `night_adapt`,
+  ntfy prefs; pre=2 post=3 sabit), `writeConf`, `requestDiag`, `readDiag`, `sendCommand`,
+  `readResult`, `cameraLeaseActive` (15 sn TTL), `summary`.
+- `Cam.ensureOpen`: `DaemonBridge.cameraLeaseActive(appContext)` ise AVM acmaz; `BydAvm.init()`
+  bir kez; `ready()` + `openFirst()`.
+- `AdbHelper.daemonDeploy`: script push + chmod sonrasi `DaemonBridge.writeConf(c)` ve conf
+  dosyasini `/data/local/tmp/nobetci_daemon.conf` yoluna push + `chmod 600`.
+  `daemonQuery`: `daemonKvAny` ile tum yeni state alanlari prefs `dm_*`; ozet metne `Guc:` satiri.
+- `Status.json()`: 25 yeni `dm*` alani (matriste listeli); `Status.diag()` `shellDaemonGuc:` satiri.
+- `ControlLoop`: `dfoto` (daemon `foto` → 14 sn result polling → ntfy `DAEMON FOTO` +
+  `finishAsync`) ve `dlog` (`requestDiag` → 8x800 ms `readDiag` → ntfy `DAEMON LOG` +
+  `finishAsync`); `accepted()` ile EXECUTING.
+- `docs/index.html`: Sistem panelinde `daemonFotoBtn` ve `daemonLogBtn` (+ `daemonHint`);
+  `docs/sw.js` CACHE `nobetci-v31` (eski ID/JS korundu).
+
+### Test ve durum
+
+- Yerel: `:app:testDebugUnitTest` (93 test: `NobetciDaemonTest` + `DaemonCoreTest` 13 test) ve
+  `:app:assembleDebug` **BUILD SUCCESSFUL**; `ci_guard` gecti.
+- **Cihaz testleri YAPILMADI / NOT_TESTED** — bu makinede arac ADB'si/agi yok. A–J satirlari
+  `DEVICE_TEST_MATRIX.md`'de; hiçbir davranis (wake lock, suspend, kilitliyken kamera, LTE,
+  bildirim) cihazda dogrulanmis sayilmaz.

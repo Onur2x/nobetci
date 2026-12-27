@@ -168,6 +168,32 @@ public final class Status {
             o.put("dmRestartCount", pr.getInt("dm_restart_count", 0));
             o.put("dmLifeState", pr.getString("dm_life_state", ""));
             o.put("dmErrTail", pr.getString("dm_err_tail", ""));
+            // BYDMate CommandDaemon uyarlamasi: guc, kamera, ag, kuyruk, supervisor.
+            o.put("dmWakeLock", pr.getString("dm_wake_lock", ""));
+            o.put("dmWlBackend", pr.getString("dm_wl_backend", ""));
+            o.put("dmParkRemainingSec", pr.getString("dm_park_remaining_sec", ""));
+            o.put("dmSuspendedMs", pr.getString("dm_suspended_ms", ""));
+            o.put("dmSuspendedFrozenMs", pr.getString("dm_suspended_frozen_ms", ""));
+            o.put("dmSuspendReports", pr.getString("dm_suspend_reports", ""));
+            o.put("dmAppAlive", pr.getString("dm_app_alive", ""));
+            o.put("dmAppBeaconAge", pr.getString("dm_app_beacon_age", ""));
+            o.put("dmTakeover", pr.getString("dm_takeover", ""));
+            o.put("dmCameraState", pr.getString("dm_camera_state", ""));
+            o.put("dmCameraFrames", pr.getString("dm_camera_frames", ""));
+            o.put("dmCameraFails", pr.getString("dm_camera_fails", ""));
+            o.put("dmCameraLastBytes", pr.getString("dm_camera_last_bytes", ""));
+            o.put("dmCameraLastCaptureMs", pr.getString("dm_camera_last_capture_ms", ""));
+            o.put("dmMotionTriggers", pr.getString("dm_motion_triggers", ""));
+            o.put("dmEvents", pr.getString("dm_events", ""));
+            o.put("dmQueued", pr.getString("dm_queued", ""));
+            o.put("dmQueueSent", pr.getString("dm_queue_sent", ""));
+            o.put("dmNetHttp", pr.getString("dm_net_http", ""));
+            o.put("dmNetWifi", pr.getString("dm_net_wifi", ""));
+            o.put("dmNetLte", pr.getString("dm_net_lte", ""));
+            o.put("dmNetFails", pr.getString("dm_net_fails", ""));
+            o.put("dmRelaunch", pr.getString("dm_relaunch", ""));
+            o.put("dmHandoffs", pr.getString("dm_handoffs", ""));
+            o.put("dmAppCmd", pr.getString("dm_app_cmd", ""));
             // ADB bekleme nedeni + RSA otomasyon durumu.
             o.put("adbWaitReason", Diag.clean(AdbHelper.waitReason(c)));
             o.put("adbPromptDetected", AdbHelper.promptDetected(c));
@@ -223,6 +249,26 @@ public final class Status {
         if (dmErr != null && !dmErr.isEmpty()) {
             sb.append("shellDaemonStderr: ").append(dmErr).append('\n');
         }
+        sb.append("shellDaemonGuc: wl=").append(pr.getString("dm_wake_lock", "?"))
+                .append(" backend=").append(pr.getString("dm_wl_backend", "?"))
+                .append(" parkKalan=").append(pr.getString("dm_park_remaining_sec", "?")).append("sn")
+                .append(" suspend=").append(pr.getString("dm_suspended_ms", "?")).append("ms")
+                .append(" donma=").append(pr.getString("dm_suspended_frozen_ms", "?")).append("ms")
+                .append(" app=").append(pr.getString("dm_app_alive", "?"))
+                .append(" beaconYas=").append(pr.getString("dm_app_beacon_age", "?")).append("ms")
+                .append(" devir=").append(pr.getString("dm_takeover", "?"))
+                .append(" kamera=").append(pr.getString("dm_camera_state", "?"))
+                .append("/").append(pr.getString("dm_camera_frames", "0"))
+                .append(" kare=").append(pr.getString("dm_camera_last_bytes", "0")).append("B")
+                .append(" sure=").append(pr.getString("dm_camera_last_capture_ms", "?")).append("ms")
+                .append(" hareket=").append(pr.getString("dm_motion_triggers", "0"))
+                .append(" olay=").append(pr.getString("dm_events", "0"))
+                .append(" kuyruk=").append(pr.getString("dm_queued", "0"))
+                .append(" net=").append(pr.getString("dm_net_http", "?"))
+                .append(" wifi=").append(pr.getString("dm_net_wifi", "?"))
+                .append(" lte=").append(pr.getString("dm_net_lte", "?"))
+                .append(" relaunch=").append(pr.getString("dm_relaunch", "0"))
+                .append(" handoff=").append(pr.getString("dm_handoffs", "0")).append('\n');
         sb.append("adbBekleme: ").append(Diag.clean(AdbHelper.waitReason(c)))
                 .append(" prompt=").append(AdbHelper.promptDetected(c) ? 1 : 0)
                 .append(" onay=").append(AdbHelper.promptApproved(c) ? 1 : 0)

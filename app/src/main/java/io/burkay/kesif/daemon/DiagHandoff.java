@@ -16,6 +16,10 @@ public final class DiagHandoff {
     public static final String REQUEST = "daemon_log.request";
     public static final String OUTPUT = "daemon_log.txt";
     public static final int MAX_CURRENT_BYTES = 200_000;
+    /** Her kaynaktan alinan kuyruk: handoff kucuk kalir, ntfy mesajlarina sigar. */
+    public static final int MAX_SOURCE_BYTES = 2_000;
+    /** Toplam handoff siniri: en fazla ~2 ntfy mesaji (3500 baytlik parcalar). */
+    public static final int MAX_TOTAL_BYTES = 6_000;
 
     private DiagHandoff() {
     }
@@ -30,13 +34,22 @@ public final class DiagHandoff {
             StringBuilder sb = new StringBuilder();
             sb.append("daemon handoff at ").append(nowMs).append('\n');
             if (sources != null) {
+                int budget = MAX_TOTAL_BYTES;
                 for (File f : sources) {
                     if (f == null) continue;
-                    String body = tailText(f, MAX_CURRENT_BYTES);
-                    sb.append("=== ").append(f.getAbsolutePath()).append(" (")
-                            .append(f.isFile() ? f.length() : 0).append(" bytes) ===\n");
+                    String head = "=== " + f.getAbsolutePath() + " ("
+                            + (f.isFile() ? f.length() : 0) + " bytes) ===\n";
+                    int room = budget - head.length();
+                    if (room < 120) {
+                        sb.append("... (tani boyut siniri: diger kaynaklar atlandi)\n");
+                        break;
+                    }
+                    int cap = Math.min(MAX_SOURCE_BYTES, room);
+                    String body = tailText(f, cap);
+                    sb.append(head);
                     if (body == null || body.isEmpty()) sb.append("(yok/bos)\n");
                     else sb.append(body).append('\n');
+                    budget -= head.length() + (body == null ? 0 : body.length()) + 2;
                 }
             }
             byte[] data = sb.toString().getBytes(StandardCharsets.UTF_8);

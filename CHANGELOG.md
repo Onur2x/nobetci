@@ -1,11 +1,16 @@
 # CHANGELOG
 
-## 2026-12-30 — dlog: daemon tani logu ek dosya olarak gonderilir
+## 2026-12-30 — daemon tani logu ntfy'ye duz mesaj olarak ve otomatik gonderilir
 
 - `ControlLoop` `dlog`: `daemon_log.txt` (~16-200 KB) `Ntfy.sendRaw` ile POST ediliyordu; ntfy mesaj
   siniri (~4 KB) yuzunden sunucu 413 donuyor, mesaj hic ulasmiyordu (ACK yine COMPLETED diyordu).
-  Artik dosya cache'e kopyalanip `Ntfy.sendFile` ile ek (`daemon_log.txt`) olarak gonderiliyor;
-  ACK gercek HTTP sonucunu yansitir. Cihazda test edilmedi (NOT_TESTED).
+  Artik tani metni `DiagText.split` ile 3500 baytlik parcalara bolunup `DAEMON LOG` basligiyla duz
+  ntfy mesaji olarak gonderiliyor (dosya eki yok); ACK gercek HTTP sonucunu yansitir.
+- Otomatik log: `ControlLoop.autoDiagTick` uygulama sureci baslar baslamaz ve calisirken 30 dk'da bir
+  daemon'dan taze handoff ister (`daemon handoff at <ms>` damgasi degismeden eski tani gonderilmez)
+  ve ayni yolla ntfy'ye duz mesaj olarak iter. Boylece dugmeye basmadan log telefona dusuyor.
+- `DiagHandoff`: her kaynaktan en fazla 2000 bayt, toplam en fazla 6000 bayt (log, err, wl, state,
+  life, logOld sirasi) — ntfy'ye en fazla 2 parca gider. Cihazda test edilmedi (NOT_TESTED).
 
 ## 2026-12-28 — BYDMate uyarlamasi: shell daemon wake lock, devir, kamera, ag, komut koprusu
 

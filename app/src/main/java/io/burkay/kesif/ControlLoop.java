@@ -71,7 +71,10 @@ public final class ControlLoop {
             final Context cc = app;
             if (cc != null) {
                 Trace.log(cc, "akis", "thread yeniden baslatildi");
-                Thread init = new Thread(ControlLoop::sendStatus, "control-init");
+                Thread init = new Thread(() -> {
+                    sendStatus();
+                    autoDiagTick();
+                }, "control-init");
                 init.setDaemon(true);
                 init.start();
             }
@@ -84,7 +87,108 @@ public final class ControlLoop {
         while (!Thread.currentThread().isInterrupted()) {
             if (!sleep(600000)) return;
             sendStatus();
+            autoDiagTick();
         }
+    }
+
+    /** Otomatik daemon logu araligi (ms): ayni surecte en fazla 30 dk'da bir. */
+    private static final long AUTO_DIAG_INTERVAL_MS = 30L * 60_000L;
+    private static volatile long lastAutoDiagMs = 0L;
+    private static final Object AUTO_DIAG_LOCK = new Object();
+
+    private static final class DiagSendResult {
+        final boolean ok;
+        final String detail;
+
+        DiagSendResult(boolean ok, String detail) {
+            this.ok = ok;
+            this.detail = detail;
+        }
+    }
+
+    /** Tani metnini ntfy'ye duz mesaj(lar) olarak gonderir (dosya eki kullanmaz). */
+    private static DiagSendResult sendDiagText(Context cc, String d) {
+        java.util.List<String> parts = DiagText.split(d, DiagText.NTFY_CHUNK_BYTES);
+        if (parts.isEmpty()) return new DiagSendResult(false, "tani bos");
+        String lastErr = "";
+        for (int i = 0; i < parts.size(); i++) {
+            String body = parts.get(i);
+            if (parts.size() > 1) body = "(" + (i + 1) + "/" + parts.size() + ")\n" + body;
+            String how = Ntfy.sendRaw(server(cc), topic(cc), "DAEMON LOG", body);
+            if (how == null || !how.startsWith("ok")) lastErr = String.valueOf(how);
+        }
+        if (!lastErr.isEmpty()) {
+            return new DiagSendResult(false, "tani gonderilemedi " + lastErr);
+        }
+        return new DiagSendResult(true, "tani gonderildi (" + parts.size() + " parca)");
+    }
+
+    /**
+     * Daemon tanisini otomatik olarak ntfy'ye duz mesaj olarak iter. Kullanici
+     * dugmeye basmadan log gelir: surec baslar baslamaz ve sonra 30 dk'da bir.
+     * Daemon canli degilse (handoff tazelenmezse) eski tanim tekrar gonderilmez.
+     */
+    public static void autoDiagTick() {
+        final Context cc = ctx();
+        if (cc == null) return;
+        Thread t = new Thread(() -> {
+            synchronized (AUTO_DIAG_LOCK) {
+                long now = System.currentTimeMillis();
+                if (lastAutoDiagMs > 0 && now - lastAutoDiagMs < AUTO_DIAG_INTERVAL_MS) return;
+                try {
+                    java.io.File f = new java.io.File(DaemonBridge.diagDir(cc), DaemonBridge.DIAG_OUT);
+                    long beforeMod = f.isFile() ? f.lastModified() : 0L;
+                    String beforeStamped = firstStamp(f);
+                    DaemonBridge.requestDiag(cc);
+                    String d = "";
+                    for (int i = 0; i < 12; i++) {
+                        if (!sleep(400)) return;
+                        if (!f.isFile()) continue;
+                        if (f.lastModified() == beforeMod && beforeMod != 0L) continue;
+                        d = DaemonBridge.readDiag(cc);
+                        if (!d.isEmpty() && !firstStampOf(d).equals(beforeStamped)) break;
+                        d = "";
+                    }
+                    if (d.isEmpty()) {
+                        // Daemon cevap vermedi (kapali olabilir): 5 dk sonra tekrar dene, spam yok.
+                        lastAutoDiagMs = now - AUTO_DIAG_INTERVAL_MS + 5 * 60_000L;
+                        return;
+                    }
+                    DiagSendResult sr = sendDiagText(cc, d);
+                    if (sr.ok) {
+                        lastAutoDiagMs = System.currentTimeMillis();
+                    } else {
+                        // Gonderilemedi: 2 dk sonra tekrar dene.
+                        lastAutoDiagMs = now - AUTO_DIAG_INTERVAL_MS + 2 * 60_000L;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }, "control-diag");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static String firstStamp(java.io.File f) {
+        try {
+            if (f == null || !f.isFile()) return "";
+            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(
+                    new java.io.FileInputStream(f), java.nio.charset.StandardCharsets.UTF_8));
+            try {
+                String line = r.readLine();
+                return line == null ? "" : line;
+            } finally {
+                try { r.close(); } catch (Throwable ignored) {}
+            }
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private static String firstStampOf(String s) {
+        if (s == null || s.isEmpty()) return "";
+        int nl = s.indexOf('\n');
+        return nl < 0 ? s : s.substring(0, nl);
     }
 
     private static void loop() {
@@ -313,31 +417,10 @@ public final class ControlLoop {
                                     "daemon tanisi yok (daemon kapali veya istek islenmedi)");
                             finishAsync(cc, fcmd, fcid, false, "tani dosyasi yok");
                         } else {
-                            // Tani 16 KB'ye kadar olabilir; ntfy mesaj siniri ~4 KB. Ek dosya
-                            // olarak gonder (sendRaw 413 verir; sessiz kalir).
-                            java.io.File full = new java.io.File(DaemonBridge.diagDir(cc), DaemonBridge.DIAG_OUT);
-                            java.io.File copy = new java.io.File(cc.getCacheDir(), "daemon_log.txt");
-                            String how = "";
-                            try {
-                                java.io.FileInputStream in = new java.io.FileInputStream(full);
-                                java.io.FileOutputStream out = new java.io.FileOutputStream(copy, false);
-                                try {
-                                    byte[] buf = new byte[8192];
-                                    int n;
-                                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                                    out.flush();
-                                } finally {
-                                    try { in.close(); } catch (Throwable ignored) {}
-                                    try { out.close(); } catch (Throwable ignored) {}
-                                }
-                                how = new Ntfy(server(cc), topic(cc)).sendFile(copy, "DAEMON LOG",
-                                        "daemon tani logu (" + (copy.length() / 1024) + " KB)", 3,
-                                        "text/plain");
-                            } catch (Throwable te) {
-                                how = "hata: " + te.getClass().getSimpleName();
-                            }
-                            finishAsync(cc, fcmd, fcid, how.startsWith("ok"),
-                                    how.startsWith("ok") ? "tani dosyasi gonderildi " + how : "tani gonderilemedi " + how);
+                            // Dosya eki yok: tani metni ntfy mesaj sinirina sigacak
+                            // parcalar halinde duz mesaj olarak gonderilir.
+                            DiagSendResult sr = sendDiagText(cc, d);
+                            finishAsync(cc, fcmd, fcid, sr.ok, sr.detail);
                         }
                     } else {
                         String before = DaemonBridge.readResult(cc);

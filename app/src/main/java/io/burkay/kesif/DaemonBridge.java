@@ -148,7 +148,7 @@ public final class DaemonBridge {
             long len = f.length();
             FileInputStream in = new FileInputStream(f);
             try {
-                long max = 16000L;
+                long max = 30000L;
                 long skip = Math.max(0L, len - max);
                 long skipped = 0;
                 while (skipped < skip) {

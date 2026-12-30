@@ -308,9 +308,37 @@ public final class ControlLoop {
                             d = DaemonBridge.readDiag(cc);
                             if (!d.isEmpty()) break;
                         }
-                        Ntfy.sendRaw(server(cc), topic(cc), "DAEMON LOG",
-                                d.isEmpty() ? "daemon tanisi yok (daemon kapali veya istek islenmedi)" : d);
-                        finishAsync(cc, fcmd, fcid, !d.isEmpty(), d.isEmpty() ? "tani dosyasi yok" : "tani gonderildi");
+                        if (d.isEmpty()) {
+                            Ntfy.sendRaw(server(cc), topic(cc), "DAEMON LOG",
+                                    "daemon tanisi yok (daemon kapali veya istek islenmedi)");
+                            finishAsync(cc, fcmd, fcid, false, "tani dosyasi yok");
+                        } else {
+                            // Tani 16 KB'ye kadar olabilir; ntfy mesaj siniri ~4 KB. Ek dosya
+                            // olarak gonder (sendRaw 413 verir; sessiz kalir).
+                            java.io.File full = new java.io.File(DaemonBridge.diagDir(cc), DaemonBridge.DIAG_OUT);
+                            java.io.File copy = new java.io.File(cc.getCacheDir(), "daemon_log.txt");
+                            String how = "";
+                            try {
+                                java.io.FileInputStream in = new java.io.FileInputStream(full);
+                                java.io.FileOutputStream out = new java.io.FileOutputStream(copy, false);
+                                try {
+                                    byte[] buf = new byte[8192];
+                                    int n;
+                                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                                    out.flush();
+                                } finally {
+                                    try { in.close(); } catch (Throwable ignored) {}
+                                    try { out.close(); } catch (Throwable ignored) {}
+                                }
+                                how = new Ntfy(server(cc), topic(cc)).sendFile(copy, "DAEMON LOG",
+                                        "daemon tani logu (" + (copy.length() / 1024) + " KB)", 3,
+                                        "text/plain");
+                            } catch (Throwable te) {
+                                how = "hata: " + te.getClass().getSimpleName();
+                            }
+                            finishAsync(cc, fcmd, fcid, how.startsWith("ok"),
+                                    how.startsWith("ok") ? "tani dosyasi gonderildi " + how : "tani gonderilemedi " + how);
+                        }
                     } else {
                         String before = DaemonBridge.readResult(cc);
                         boolean sent = DaemonBridge.sendCommand(cc, "foto");

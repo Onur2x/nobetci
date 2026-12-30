@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-30 — dlog: daemon tani logu ek dosya olarak gonderilir
+
+- `ControlLoop` `dlog`: `daemon_log.txt` (~16-200 KB) `Ntfy.sendRaw` ile POST ediliyordu; ntfy mesaj
+  siniri (~4 KB) yuzunden sunucu 413 donuyor, mesaj hic ulasmiyordu (ACK yine COMPLETED diyordu).
+  Artik dosya cache'e kopyalanip `Ntfy.sendFile` ile ek (`daemon_log.txt`) olarak gonderiliyor;
+  ACK gercek HTTP sonucunu yansitir. Cihazda test edilmedi (NOT_TESTED).
+
 ## 2026-12-28 — BYDMate uyarlamasi: shell daemon wake lock, devir, kamera, ag, komut koprusu
 
 - **Daemon cekirdegi (`io.burkay.kesif.daemon`):** `DaemonConfig`, `ParkWakePolicy` (30 dk park

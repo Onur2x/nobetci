@@ -61,6 +61,7 @@ public class AdbHelperService extends Service {
                 if (System.currentTimeMillis() < retryAfter) continue;
                 // Kullanici uygulamayi kapatti: ana sureci/penceresini geri acma,
                 // RSA penceresi tetikleme; daemon zaten ayri surecte calisiyor.
+                UserClose.markIfTaskGone(app);
                 if (UserClose.isClosed(app)) continue;
                 // Aracta "ADB'ye izin ver" penceresi her denemede acilir; onay
                 // beklenmeye basladiysa kullanici menuden yeniden baglanana kadar

@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## 2026-12-31 — Kapatma isareti yedek tespiti: onTaskRemoved gelmezse gorev yigini + alarm
+
+- Cihaz testi (build-124, 31.12 18:27 TR): kullanici uygulamayi kaydirarak kapatti; daemon
+  devraldi (takeover=1, wakelock alindi) ama `user_closed` 0 kaldi ve supervisor 18:29:28'de
+  uygulamayi `am start` ile geri acti. `KeepAliveService.onTaskRemoved` bu ROM'da gelmiyor
+  (veya `daemonAlive` false dondu). `SentinelService.onTaskRemoved` hala kendini geri baslatiyordu.
+- `UserClose`: `noteVisible` (MainActivity.onResume `ui_visible_ms`), `hasAppTask`
+  (`ActivityManager.getAppTasks`), `markIfTaskGone` (daemon hb taze + son 30 dk icinde on plana
+  gelmis + gorev yigini bos -> isaret), `clearForBoot` (BootReceiver: isaret + gorunurluk
+  damgasini siler), `freshAge` saf fonksiyon + `UserCloseTest` (2 test).
+- `WatchdogReceiver.handle`, `RestarterJobService.onStartJob`, `AdbHelperService` dongusu:
+  `markIfTaskGone` cagirir; isaret varsa geri baslatma yok. `SentinelService`: onCreate/
+  onStartCommand kapatildiysa `stopSelf` (park wakelock tutulmaz), onTaskRemoved kapatma
+  isaretini yazar ve kendini yeniden baslatmaz. `BootReceiver` boot'ta damgayi sifirlar.
+- `Status`/`AdbHelper.daemonQuery`: `dmUserClosed`, `dmDaemonHbFresh`, `userClosedFlag` alanlari.
+  Cihazda test edilmedi (NOT_TESTED).
+
 ## 2026-12-31 — Uygulama kapatinca kendini geri acmasin (daemon devralir)
 
 - Sorun: kullanici uygulamayi son kullanicilardan kaydirinca uygulama saniyeler icinde geri

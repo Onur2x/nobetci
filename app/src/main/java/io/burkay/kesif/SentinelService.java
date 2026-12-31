@@ -97,6 +97,11 @@ public class SentinelService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        if (UserClose.isClosed(this)) {
+            // Kullanici kapatti, shell daemon devraldi: park servisi/wakelock baslatma.
+            stopSelf();
+            return;
+        }
         try {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
             lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "burkay:park");
@@ -135,6 +140,10 @@ public class SentinelService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (UserClose.isClosed(this)) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         startForeground(8, buildNotification());
         getSharedPreferences("ayar", Context.MODE_PRIVATE).edit().putBoolean(PREF_AUTO, true).apply();
         WatchdogReceiver.schedule(this);
@@ -154,6 +163,17 @@ public class SentinelService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
+        // KeepAliveService ile ayni kural: daemon canliyken kaydirarak kapatma
+        // kapatma isareti yazar; park servisi kendini geri baslatmaz.
+        if (UserClose.handleTaskRemoved(this)) {
+            try {
+                WatchdogReceiver.cancel(this);
+            } catch (Throwable ignored) {
+            }
+            Trace.log(this, "park", "kullanici kapatti isareti (SentinelService); yeniden baslatma yok");
+            super.onTaskRemoved(rootIntent);
+            return;
+        }
         try {
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(new Intent(this, SentinelService.class));
             else startService(new Intent(this, SentinelService.class));

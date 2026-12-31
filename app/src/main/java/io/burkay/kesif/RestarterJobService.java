@@ -8,6 +8,8 @@ public class RestarterJobService extends JobService {
 
     @Override
     public boolean onStartJob(JobParameters params) {
+        UserClose.markIfTaskGone(this);
+        if (UserClose.isClosed(this)) return false;
         ServiceWatchdog.restart(this, "job");
         return false;
     }

@@ -827,6 +827,7 @@ public final class AdbHelper {
         String relaunch = daemonKvAny(st, "relaunch");
         String handoffs = daemonKvAny(st, "handoffs");
         String appCmd = daemonKvAny(st, "app_cmd");
+        String userClosed = daemonKvAny(st, "user_closed");
         SharedPreferences pr = prefs(c);
         if (pr != null) {
             SharedPreferences.Editor e = pr.edit();
@@ -875,6 +876,8 @@ public final class AdbHelper {
             e.putString("dm_relaunch", relaunch);
             e.putString("dm_handoffs", handoffs);
             e.putString("dm_app_cmd", appCmd);
+            e.putString("dm_user_closed", userClosed);
+            e.putBoolean("dm_daemon_hb_fresh", UserClose.daemonAlive(c));
             e.apply();
         }
         StringBuilder sb = new StringBuilder();

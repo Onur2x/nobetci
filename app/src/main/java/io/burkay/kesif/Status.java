@@ -195,6 +195,9 @@ public final class Status {
             o.put("dmRelaunch", pr.getString("dm_relaunch", ""));
             o.put("dmHandoffs", pr.getString("dm_handoffs", ""));
             o.put("dmAppCmd", pr.getString("dm_app_cmd", ""));
+            o.put("dmUserClosed", pr.getString("dm_user_closed", ""));
+            o.put("dmDaemonHbFresh", pr.getBoolean("dm_daemon_hb_fresh", false));
+            o.put("userClosedFlag", UserClose.isClosed(c));
             // ADB bekleme nedeni + RSA otomasyon durumu.
             o.put("adbWaitReason", Diag.clean(AdbHelper.waitReason(c)));
             o.put("adbPromptDetected", AdbHelper.promptDetected(c));

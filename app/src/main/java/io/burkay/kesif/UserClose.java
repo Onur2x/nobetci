@@ -1,11 +1,13 @@
 package io.burkay.kesif;
 
+import android.app.ActivityManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 /**
  * Kullanici uygulamayi son kullanicilardan kaydirarak kapatinca yazilan sinyal.
@@ -44,13 +46,18 @@ public final class UserClose {
         return d == null ? null : new File(d, DAEMON_HB_FILE);
     }
 
+    /** Daemon heartbeat dosyasinin yasi (ms) taze mi? (kucuk saat kaymasi tolere edilir) */
+    public static boolean freshAge(long ageMs) {
+        return ageMs >= -5000L && ageMs <= DAEMON_FRESH_MS;
+    }
+
     /** Shell daemon canli mi? (heartbeat dosyasi taze ise) */
     public static boolean daemonAlive(Context c) {
         try {
             File f = daemonHb(c);
             if (f == null || !f.isFile()) return false;
             long age = System.currentTimeMillis() - f.lastModified();
-            return age >= -5000L && age <= DAEMON_FRESH_MS;
+            return freshAge(age);
         } catch (Throwable t) {
             return false;
         }
@@ -62,6 +69,53 @@ public final class UserClose {
         if (!daemonAlive(c)) return false;
         mark(c);
         return true;
+    }
+
+    /**
+     * Ana aktivite on plana gelince (onResume) cagrilir: "kullanici az once
+     * uygulamayi gordu" zaman damgasi. DiLink bazi surumlerde kaydirarak
+     * kapatmada onTaskRemoved gelmiyor; bu damga + bos gorev yigini geri
+     * baslatma alarminda kaydirma tespiti icin kullanilir.
+     */
+    public static void noteVisible(Context c) {
+        try {
+            SharedPreferences p = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
+            p.edit().putLong("ui_visible_ms", System.currentTimeMillis()).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Uygulamanin recents'te gorevi var mi? Bilinmiyorsa true (yanlis isaret yok). */
+    public static boolean hasAppTask(Context c) {
+        try {
+            ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am == null) return true;
+            List<ActivityManager.AppTask> tasks = am.getAppTasks();
+            return tasks != null && !tasks.isEmpty();
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    /**
+     * Kaydirarak kapatma tespiti (onTaskRemoved gelmediginde yedek): daemon
+     * canli + son 30 dk icinde on plana gelmis + gorev yigini bos ise isaret koy.
+     * Alarm/Job/ADB bekcisi yollarindan cagrilir; boot'ta cagrilmaz.
+     */
+    public static boolean markIfTaskGone(Context c) {
+        if (c == null) return false;
+        if (isClosed(c)) return true;
+        try {
+            if (!daemonAlive(c)) return false;
+            long vis = c.getSharedPreferences("ayar", Context.MODE_PRIVATE).getLong("ui_visible_ms", 0L);
+            long now = System.currentTimeMillis();
+            if (vis <= 0L || now - vis > 30L * 60_000L) return false;
+            if (hasAppTask(c)) return false;
+            mark(c);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     public static void mark(Context c) {
@@ -109,6 +163,15 @@ public final class UserClose {
             if (p.getBoolean(PREF, false)) {
                 p.edit().putBoolean(PREF, false).putLong(PREF + "_ms", 0L).apply();
             }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Boot/guncelleme: kapatma isareti ve gorunurluk damgasi gecersiz. */
+    public static void clearForBoot(Context c) {
+        clear(c);
+        try {
+            c.getSharedPreferences("ayar", Context.MODE_PRIVATE).edit().putLong("ui_visible_ms", 0L).apply();
         } catch (Throwable ignored) {
         }
     }

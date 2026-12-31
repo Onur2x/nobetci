@@ -2510,6 +2510,7 @@ public class MainActivity extends Activity {
         super.onResume();
         // Uygulama on plana geldiyse kullanici yeniden acti sayilir.
         if (UserClose.isClosed(this)) UserClose.clear(this);
+        UserClose.noteVisible(this);
         visible = true;
         AppState.activityVisible = true;
         // Uzaktan (PWA) degistirilmis olabilecek ayar dugmelerini tazele

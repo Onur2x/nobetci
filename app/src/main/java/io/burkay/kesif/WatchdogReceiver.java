@@ -172,6 +172,9 @@ public class WatchdogReceiver extends BroadcastReceiver {
     }
 
     private static void handle(Context context) {
+        // DiLink bazi surumlerde kaydirarak kapatmada onTaskRemoved gelmez;
+        // gorev yigini bos + daemon canliysa burada isaretle ve geri baslatma.
+        UserClose.markIfTaskGone(context);
         if (UserClose.isClosed(context)) {
             // Kullanici kapatti; shell daemon devraldi. Alarmi tekrar kurma.
             cancel(context);

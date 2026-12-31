@@ -13,7 +13,7 @@ public class BootReceiver extends BroadcastReceiver {
         // olmadan hizli uykudan uyanmis olabilir (uptime artmaya devam eder).
         String action = intent != null ? intent.getAction() : null;
         // Yeniden baslatma/guncelleme: kullanici kapatma isareti gecersiz.
-        UserClose.clear(context);
+        UserClose.clearForBoot(context);
         ServiceWatchdog.restart(context, "boot:" + action);
     }
 }

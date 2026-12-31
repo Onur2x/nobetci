@@ -24,9 +24,14 @@ public class NobetciApp extends Application {
         } catch (Throwable ignored) {
         }
         // Daemon devir sinyali: uygulama canliyken 1 sn'de bir heartbeat yazilir.
+        // Yalniz ana surecte: :adb yardimci sureci NobetciApp'i ayrica calistirir;
+        // orada da yazilirsa uygulama kapaliyken beacon taze kalir ve daemon
+        // kamerayi hic devralamaz.
         try {
-            Cam.init(app);
-            NobetciBeacon.start(app);
+            if (isMainProcess(app)) {
+                Cam.init(app);
+                NobetciBeacon.start(app);
+            }
         } catch (Throwable ignored) {
         }
         final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
@@ -55,6 +60,34 @@ public class NobetciApp extends Application {
                 System.exit(10);
             }
         });
+    }
+
+    /** Ana surec mi? (:adb yardimci sureci ayni pakette ayri isimle calisir.) */
+    static boolean isMainProcess(Context c) {
+        try {
+            String name = c.getApplicationInfo().processName;
+            String cur = currentProcessName();
+            return cur == null || cur.isEmpty() || cur.equals(name);
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    private static String currentProcessName() {
+        try {
+            java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.FileReader("/proc/self/cmdline"));
+            try {
+                String s = r.readLine();
+                if (s == null) return "";
+                int z = s.indexOf('\0');
+                return (z >= 0 ? s.substring(0, z) : s).trim();
+            } finally {
+                r.close();
+            }
+        } catch (Throwable t) {
+            return "";
+        }
     }
 
     @Override

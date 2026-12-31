@@ -164,6 +164,11 @@ public class DaemonCoreTest {
         assertNull(AppSupervisor.relaunchReason(true, -1L, 120000L));
         assertNull(AppSupervisor.relaunchReason(true, 5000L, 120000L));
         assertNotNull(AppSupervisor.relaunchReason(true, 130000L, 120000L));
+        // pidof bos (16 karakterlik paket adi) ama beacon taze -> canli, relaunch YOK
+        assertNull(AppSupervisor.relaunchReason(false, 1405L, 120000L));
+        assertNull(AppSupervisor.relaunchReason(false, 0L, 120000L));
+        // beacon bayat -> pidof'tan bagimsiz relaunch
+        assertNotNull(AppSupervisor.relaunchReason(false, 130000L, 120000L));
         assertTrue(AppSupervisor.cooldownElapsed(100L, 0L, 60L));
         assertFalse(AppSupervisor.cooldownElapsed(130L, 100L, 60L));
         assertTrue(AppSupervisor.cooldownElapsed(160L, 100L, 60L));

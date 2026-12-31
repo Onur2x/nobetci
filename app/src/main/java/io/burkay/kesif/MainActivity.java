@@ -189,6 +189,8 @@ public class MainActivity extends Activity {
                     Manifest.permission.CAMERA}, 10);
         }
         createChannel();
+        // Kullanici uygulamayi acti: kapatma isareti kalkar, servisler normal calisir.
+        UserClose.clear(this);
         startKeepAlive();
         startMs = System.currentTimeMillis();
         AppState.resetStart();
@@ -2506,6 +2508,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // Uygulama on plana geldiyse kullanici yeniden acti sayilir.
+        if (UserClose.isClosed(this)) UserClose.clear(this);
         visible = true;
         AppState.activityVisible = true;
         // Uzaktan (PWA) degistirilmis olabilecek ayar dugmelerini tazele

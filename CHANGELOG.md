@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## 2026-12-31 — Uygulama kapatinca kendini geri acmasin (daemon devralir)
+
+- Sorun: kullanici uygulamayi son kullanicilardan kaydirinca uygulama saniyeler icinde geri
+  geliyordu (`KeepAliveService.onTaskRemoved` restart + 5 sn alarm, 2 dk `WatchdogReceiver`,
+  `RestarterJobService`, ayri surecteki `AdbHelperService`'in `am start`, daemon `AppSupervisor`
+  relaunch). Beacon hep taze kaldigi icin shell daemon kamerayi hic devralamiyordu.
+- Yeni `UserClose`: daemon canliyken `nobetci_daemon.hb` tazeyse `onTaskRemoved`'da
+  `nobetci_user_closed` isareti yazilir; `KeepAliveService`, `WatchdogReceiver`,
+  `ServiceWatchdog`, `AdbHelperService` ve daemon supervisor relaunch yapmaz; daemon kamerayi/
+  hareketi devralir. Uygulama yeniden acilinca (`MainActivity`) isaret silinir. Daemon olurse
+  eski otomatik geri getirme davranisi korunur.
+- `NobetciApp`: beacon ve `Cam.init` yalniz ana surecte (`:adb` sureci yazmaz).
+- `AppSupervisor.relaunchReason`: taze beacon varken (`<= staleTtl`) `pidof` bos olsa bile
+  relaunch yok (`pidof io.burkay.kesif` 16 karakter; bos donebiliyor).
+- `NobetciDaemon`: `nobetci_daemon.hb` her turda yazilir, `user_closed=0/1` state alani.
+- `DaemonCoreTest.supervisorDecisions`: taze beacon + pidof bos -> relaunch yok testleri.
+- Cihazda test edilmedi (NOT_TESTED).
+
 ## 2026-12-31 — Kamera devri: StackOverflowError tani (stack trace) + güvenli sarmalayici
 
 - Cihazda uygulama kapatilinca devralma calisti, wake lock alindi, ancak ilk kare denemesi

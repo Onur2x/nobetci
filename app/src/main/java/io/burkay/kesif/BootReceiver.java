@@ -12,6 +12,8 @@ public class BootReceiver extends BroadcastReceiver {
         // Hangi yayin geldigini logda ayirt et: QUICKBOOT_POWERON ise cihaz reboot
         // olmadan hizli uykudan uyanmis olabilir (uptime artmaya devam eder).
         String action = intent != null ? intent.getAction() : null;
+        // Yeniden baslatma/guncelleme: kullanici kapatma isareti gecersiz.
+        UserClose.clear(context);
         ServiceWatchdog.restart(context, "boot:" + action);
     }
 }

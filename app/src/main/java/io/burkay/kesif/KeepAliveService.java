@@ -35,6 +35,7 @@ public class KeepAliveService extends Service {
     private android.os.Handler h;
     private Runnable pendingAutoPark;
     private BroadcastReceiver screenRx;
+    private boolean userClosedStart;
 
     public static void start(Context c) {
         try {
@@ -48,6 +49,14 @@ public class KeepAliveService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        // Kullanici kapatmis ve shell daemon calisiyorsa: uygulama kendini geri
+        // getirmemeli (daemon kamerayi/hareketi devralir). Sistem START_STICKY
+        // ile geri getirirse onStartCommand kendini durdurur.
+        if (UserClose.isClosed(this)) {
+            userClosedStart = true;
+            Trace.log(this, "keep", "kullanici kapatti; KeepAliveService baslatilmadi pid=" + android.os.Process.myPid());
+            return;
+        }
         try {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
             lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "burkay:nobetci");
@@ -163,6 +172,12 @@ public class KeepAliveService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (userClosedStart || UserClose.isClosed(this)) {
+            startForeground(7, buildNotification());
+            stopForeground(true);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         startForeground(7, buildNotification());
         return START_STICKY;
     }
@@ -197,8 +212,20 @@ public class KeepAliveService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
+        Trace.log(this, "keep", "gorevden kaldirildi pid=" + android.os.Process.myPid()
+                + " daemonAlive=" + UserClose.daemonAlive(this));
+        // Shell daemon canliysa: kullanici bilerek kapatti; uygulama kendini geri
+        // getirmez, daemon kamerayi/hareketi devralir. Daemon yoksa eski davranis.
+        if (UserClose.handleTaskRemoved(this)) {
+            try {
+                WatchdogReceiver.cancel(this);
+            } catch (Throwable ignored) {
+            }
+            Trace.log(this, "keep", "kullanici kapatti isareti yazildi; daemon devralacak (relaunch yok)");
+            super.onTaskRemoved(rootIntent);
+            return;
+        }
         // Kullanici uygulamayi recents'ten kaldirsa bile servisi geri getir.
-        Trace.log(this, "keep", "gorevden kaldirildi pid=" + android.os.Process.myPid());
         try {
             Intent i = new Intent(this, KeepAliveService.class);
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);

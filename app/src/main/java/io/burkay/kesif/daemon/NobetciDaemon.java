@@ -102,6 +102,8 @@ public final class NobetciDaemon {
 
     // beacon / devir
     private File appBeaconFile;
+    private File userClosedFile;
+    private boolean userClosedSeen;
     private boolean appAlive;
     private long appBeaconAge = -1;
     private boolean tookOver;
@@ -279,6 +281,8 @@ public final class NobetciDaemon {
                     reloadConfigIfChanged();
                     tick(t0);
                     long now = System.currentTimeMillis();
+                    // Uygulama "kullanici kapatti" kararini buna bakar (taze = daemon canli).
+                    writeDaemonHb(now);
                     if (now - lastHbMs >= HEARTBEAT_MS) {
                         lastHbMs = now;
                         beats++;
@@ -335,6 +339,7 @@ public final class NobetciDaemon {
             logLine("olay deposu acilamadi: " + t);
         }
         appBeaconFile = new File(cfg.appBeaconPath());
+        userClosedFile = new File(cfg.appDir(), "nobetci_user_closed");
         cmdFile = cfg.cmdFile();
         resultFile = cfg.resultFile();
         leaseFile = cfg.leaseFile();
@@ -445,9 +450,22 @@ public final class NobetciDaemon {
         appBeaconAge = AppBeacon.ageMs(appBeaconFile, now);
         appAlive = AppBeacon.isFresh(appBeaconAge, cfg.appAliveTtlMs);
         boolean appLive = AppBeacon.isFresh(appBeaconAge, cfg.appLiveTtlMs);
+        // Kullanici uygulamayi son kullanicilardan kapatinca biraktigi isaret:
+        // supervisor uygulamayi GERI ACMAZ; daemon kamerayi/hareketi hemen devralir.
+        boolean userClosed = userClosedFile != null && userClosedFile.isFile();
+        if (userClosed != userClosedSeen) {
+            userClosedSeen = userClosed;
+            logLine(userClosed
+                    ? "kullanici kapatma isareti: uygulama supervisor relaunch DURDURULDU, devir acik"
+                    : "kullanici kapatma isareti kalkti (uygulama acildi); supervisor normal");
+        }
+        if (userClosed) {
+            appAlive = false;
+            appLive = false;
+        }
 
         // 4) Uygulama supervisord: surec yok/bayat -> yeniden baslat (cooldown'li)
-        if (cfg.supervisorEnabled && supAvailable) {
+        if (cfg.supervisorEnabled && supAvailable && !userClosed) {
             try {
                 String sup = supervisor.tick(now, appBeaconFile, cfg.appStaleTtlMs,
                         cfg.supervisorIntervalMs, cfg.supervisorCooldownMs, cfg.appPkg,
@@ -934,6 +952,14 @@ public final class NobetciDaemon {
         }
     }
 
+    private void writeDaemonHb(long now) {
+        try {
+            File f = new File(cfg.appDir(), "nobetci_daemon.hb");
+            AtomicFiles.write(f, String.valueOf(now));
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void writeState(long hb, long now) {
         try {
             String base = stateText(pid, uid, VERSION, hb, now, startedMs, wrapperPid);
@@ -969,6 +995,7 @@ public final class NobetciDaemon {
         sb.append("suspend_reports=").append(suspendReports).append('\n');
         sb.append("app_beacon_age=").append(appBeaconAge).append('\n');
         sb.append("app_alive=").append(appAlive ? 1 : 0).append('\n');
+        sb.append("user_closed=").append(userClosedSeen && userClosedFile != null && userClosedFile.isFile() ? 1 : 0).append('\n');
         sb.append("takeover=").append(tookOver ? 1 : 0).append('\n');
         sb.append("camera=").append(camState).append('\n');
         sb.append("camera_frames=").append(camFrames).append('\n');

@@ -26,6 +26,20 @@ public class WatchdogReceiver extends BroadcastReceiver {
         scheduleIn(c, INTERVAL_MS);
     }
 
+    /** Kullanici uygulamayi kapatti: bekleyen alarmi iptal et (yeniden baslatma yok). */
+    public static void cancel(Context c) {
+        try {
+            AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                    | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+            PendingIntent pi = PendingIntent.getBroadcast(c, REQ, new Intent(c, WatchdogReceiver.class), flags);
+            if (am != null) am.cancel(pi);
+            pi.cancel();
+            recordPlan(c, 0, false, false);
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static String bootId() {
         try {
             java.io.BufferedReader r = new java.io.BufferedReader(
@@ -158,6 +172,12 @@ public class WatchdogReceiver extends BroadcastReceiver {
     }
 
     private static void handle(Context context) {
+        if (UserClose.isClosed(context)) {
+            // Kullanici kapatti; shell daemon devraldi. Alarmi tekrar kurma.
+            cancel(context);
+            Trace.log(context, "watchdog", "alarm: kullanici kapatti, yeniden planlanmadi");
+            return;
+        }
         schedule(context);
         ServiceWatchdog.restart(context, "alarm");
     }

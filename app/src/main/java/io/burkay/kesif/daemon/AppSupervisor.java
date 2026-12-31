@@ -32,12 +32,19 @@ public final class AppSupervisor {
         return true;
     }
 
-    /** Yeniden baslatma nedeni; gerek yoksa null. */
+    /**
+     * Yeniden baslatma nedeni; gerek yoksa null.
+     * pidof <pkg> aracta bos donebiliyor (16 karakterlik paket adi /proc'da 15
+     * karaktere kirpiliyor olabilir); bu yuzden TAZE beacon surecin canli oldugunu
+     * kanitlar ve relaunch YAPILMAZ. Beacon yalnizca bayatsa veya hic yoksa
+     * pidof'a guvenilir.
+     */
     public static String relaunchReason(boolean alive, long beaconAgeMs, long staleTtlMs) {
-        if (!alive) return REASON_NOT_RUNNING;
+        if (beaconAgeMs >= 0 && staleTtlMs > 0 && beaconAgeMs <= staleTtlMs) return null; // taze beacon: canli
         if (beaconAgeMs >= 0 && staleTtlMs > 0 && beaconAgeMs > staleTtlMs) {
             return "service stale (beacon age " + (beaconAgeMs / 1000L) + "s)";
         }
+        if (!alive) return REASON_NOT_RUNNING;
         return null;
     }
 

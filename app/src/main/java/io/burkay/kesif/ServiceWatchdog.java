@@ -24,8 +24,19 @@ public class ServiceWatchdog extends BroadcastReceiver {
     public static void restart(Context c, String source) {
         if (c == null) return;
         try {
-            Trace.log(c, "watchdog", "restart kaynak=" + source);
+            Trace.log(c, "watchdog", "restart kaynak=" + source
+                    + " userClosed=" + UserClose.isClosed(c)
+                    + " daemonAlive=" + UserClose.daemonAlive(c));
         } catch (Throwable ignored) {
+        }
+        // Kullanici uygulamayi kapatti ve shell daemon canli: uygulamayi geri getirme
+        // (watchdog/job/boot disinda). Daemon olu ise normal davranis.
+        if (UserClose.isClosed(c)) {
+            try {
+                WatchdogReceiver.cancel(c);
+            } catch (Throwable ignored) {
+            }
+            return;
         }
         try {
             WatchdogReceiver.schedule(c);

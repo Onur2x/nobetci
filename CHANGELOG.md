@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 2026-12-31 — Kamera devri: StackOverflowError tani (stack trace) + güvenli sarmalayici
+
+- Cihazda uygulama kapatilinca devralma calisti, wake lock alindi, ancak ilk kare denemesi
+  `StackOverflowError: stack size 8192KB` ile dustu ve `AvmCameraGrabber` hicbir iz birakmadi
+  (`ensureLoaded` icindeki catch'te `describe()`/`log.log` ikinci kez overflow edince capture'in
+  dis catch'ine kadar kaciyordu; `ensureLoaded` dis try'in disindaydi).
+- `AvmCameraGrabber`: `capture` tum yolu (`ensureLoaded` dahil) tek dis try/catch icinde
+  sarmalar; `logNote` log cagrisini ayri korur; `ensureLoaded` adim adim loglar (jar, loader,
+  sinif); `InvocationHandler` callback'i kendi try/catch'inde; yeni `brief(Throwable)` hata
+  ozeti + ilk 8 stack karesi (tek satir, <=500 karakter, iz bos ise thread yigini).
+- `NobetciDaemon.captureTick`: istisnada `kamera istisna: <brief>` yazilir, ardindan ikinci kez
+  "kare yok" loglanmaz.
+- `AvmCameraGrabberBriefTest` (3 test). Cihazda test edilmedi (NOT_TESTED); gercek StackOverflow
+  nedeni yeni logdaki karelerden okunacak.
+
 ## 2026-12-31 — ntfy 429 kotasi: mesaj firtinasi kisildi, surec geneli geri cekilme
 
 - Gonderim 429 alinca `Ntfy` surec geneli kapi koyuyor (Retry-After ya da 60/120/240/480/900 sn

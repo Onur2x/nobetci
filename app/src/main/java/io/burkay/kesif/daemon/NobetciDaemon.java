@@ -558,13 +558,15 @@ public final class NobetciDaemon {
     private void captureTick(long now) {
         long t0 = System.currentTimeMillis();
         DaemonFrame f = null;
+        boolean exc = false;
         try {
             f = camera.capture(cfg.cameraTimeoutMs, cfg.jpegQuality);
         } catch (Throwable t) {
-            logCamFail("kamera istisna: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+            exc = true;
+            logCamFail("kamera istisna: " + AvmCameraGrabber.brief(t));
         }
         if (f == null || f.jpeg == null || f.jpeg.length == 0) {
-            if (f == null && camFails == 0) logCamFail("kare yok (timeout/izin/kamera kapali)");
+            if (!exc && camFails == 0) logCamFail("kare yok (timeout/izin/kamera kapali)");
             camFails++;
             camState = "hata";
             long back = Math.min(30000L, cfg.cameraIntervalMs * (1 + Math.min(camFails, 6)));

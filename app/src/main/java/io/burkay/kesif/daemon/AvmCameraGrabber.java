@@ -74,18 +74,31 @@ public final class AvmCameraGrabber implements CameraSource {
             }
             if (jar == null) {
                 loadNote = "bmmcamera.jar yok";
-                log.log("camera direct: " + loadNote);
+                logNote("camera direct: " + loadNote);
                 return false;
             }
+            logNote("camera direct: jar=" + jar + " sinif yukleniyor " + CAMERA_CLASS);
             loader = new PathClassLoader(jar, NATIVE_LIB_PATH, AvmCameraGrabber.class.getClassLoader());
+            logNote("camera direct: loader hazir");
             cameraClass = Class.forName(CAMERA_CLASS, true, loader);
             loadNote = jar;
-            log.log("camera direct: hazir jar=" + jar + " sinif=" + CAMERA_CLASS);
+            logNote("camera direct: hazir jar=" + jar + " sinif=" + CAMERA_CLASS);
             return true;
         } catch (Throwable t) {
-            loadNote = "yukleme: " + describe(t);
-            log.log("camera direct: " + loadNote);
+            cameraClass = null;
+            String d = "yukleme: " + brief(t);
+            loadNote = d.length() > 240 ? d.substring(0, 240) : d;
+            logNote("camera direct: " + d);
             return false;
+        }
+    }
+
+    /** Log yazimi asla kamera yolunu bozmaz (orn. ikinci bir StackOverflowError). */
+    private void logNote(String msg) {
+        if (log == null) return;
+        try {
+            log.log(msg);
+        } catch (Throwable ignored) {
         }
     }
 
@@ -101,16 +114,16 @@ public final class AvmCameraGrabber implements CameraSource {
                     if (r instanceof Number) {
                         int v = ((Number) r).intValue();
                         if (v >= 0) {
-                            log.log("camera direct: BmmCameraInfo." + tag + " -> id=" + v);
+                            logNote("camera direct: BmmCameraInfo." + tag + " -> id=" + v);
                             return v;
                         }
                     }
                 } catch (Throwable ignored) {
                 }
             }
-            log.log("camera direct: BmmCameraInfo pano bulunamadi -> id=" + FALLBACK_SURROUND_CAMERA_ID);
+            logNote("camera direct: BmmCameraInfo pano bulunamadi -> id=" + FALLBACK_SURROUND_CAMERA_ID);
         } catch (Throwable t) {
-            log.log("camera direct: BmmCameraInfo yok (" + describe(t) + ") -> id=" + FALLBACK_SURROUND_CAMERA_ID);
+            logNote("camera direct: BmmCameraInfo yok (" + describe(t) + ") -> id=" + FALLBACK_SURROUND_CAMERA_ID);
         }
         return FALLBACK_SURROUND_CAMERA_ID;
     }
@@ -137,7 +150,7 @@ public final class AvmCameraGrabber implements CameraSource {
                         Object b = om.invoke(obj);
                         if (Boolean.TRUE.equals(b)) cam = obj;
                     } catch (Throwable t) {
-                        log.log("camera direct: open() hata " + describe(t));
+                        logNote("camera direct: open() hata " + describe(t));
                     }
                 }
             }
@@ -151,12 +164,12 @@ public final class AvmCameraGrabber implements CameraSource {
                 Object b = om.invoke(obj);
                 if (Boolean.TRUE.equals(b)) cam = obj;
             } catch (Throwable t) {
-                log.log("camera direct: open(" + id + ") hata " + describe(t));
+                logNote("camera direct: open(" + id + ") hata " + describe(t));
             }
         } catch (Throwable t) {
-            log.log("camera direct: open(" + id + ") hata " + describe(t));
+            logNote("camera direct: open(" + id + ") hata " + describe(t));
         }
-        if (cam == null) log.log("camera direct: open(" + id + ") failed");
+        if (cam == null) logNote("camera direct: open(" + id + ") failed");
         return cam;
     }
 
@@ -169,14 +182,26 @@ public final class AvmCameraGrabber implements CameraSource {
     @Override
     public DaemonFrame capture(long timeoutMs, int jpegQuality) {
         synchronized (this) {
-            long t0 = System.currentTimeMillis();
-            if (!ensureLoaded()) return null;
-            Object cam = null;
-            boolean callbackSet = false;
-            boolean enabled = false;
-            boolean started = false;
-            int id = -1;
+            // Tum yol (ensureLoaded dahil) tek dis try/catch icinde: StackOverflowError
+            // gibi Error'lar da yakalanir, log yazimi ayri korunur.
             try {
+                return captureLocked(timeoutMs, jpegQuality);
+            } catch (Throwable t) {
+                logNote("camera direct: capture istisna " + brief(t));
+                return null;
+            }
+        }
+    }
+
+    private DaemonFrame captureLocked(long timeoutMs, int jpegQuality) {
+        long t0 = System.currentTimeMillis();
+        if (!ensureLoaded()) return null;
+        Object cam = null;
+        boolean callbackSet = false;
+        boolean enabled = false;
+        boolean started = false;
+        int id = -1;
+        try {
                 id = surroundCameraId();
                 Class<?> callbackClass = Class.forName(CALLBACK_CLASS, true, loader);
                 cam = openCamera(id, callbackClass);
@@ -187,31 +212,36 @@ public final class AvmCameraGrabber implements CameraSource {
                 InvocationHandler h = new InvocationHandler() {
                     @Override
                     public Object invoke(Object proxy, Method method, Object[] args) {
-                        String n = method.getName();
-                        if ("onPreview".equals(n) && args != null && args.length >= 4) {
-                            Object data = args[1];
-                            Object w = args[2];
-                            Object hh = args[3];
-                            if (data instanceof byte[] && w instanceof Number && hh instanceof Number) {
-                                int width = ((Number) w).intValue();
-                                int height = ((Number) hh).intValue();
-                                int size = NvFrame.nv21Size(width, height);
-                                if (width > 0 && height > 0 && ((byte[]) data).length >= size) {
-                                    FrameBox fb = new FrameBox();
-                                    // Kutuphane tamponu yeniden kullaniyor: kopyala.
-                                    fb.data = java.util.Arrays.copyOf((byte[]) data, size);
-                                    fb.w = width;
-                                    fb.h = height;
-                                    box.set(fb);
-                                    latch.countDown();
+                        try {
+                            String n = method.getName();
+                            if ("onPreview".equals(n) && args != null && args.length >= 4) {
+                                Object data = args[1];
+                                Object w = args[2];
+                                Object hh = args[3];
+                                if (data instanceof byte[] && w instanceof Number && hh instanceof Number) {
+                                    int width = ((Number) w).intValue();
+                                    int height = ((Number) hh).intValue();
+                                    int size = NvFrame.nv21Size(width, height);
+                                    if (width > 0 && height > 0 && ((byte[]) data).length >= size) {
+                                        FrameBox fb = new FrameBox();
+                                        // Kutuphane tamponu yeniden kullaniyor: kopyala.
+                                        fb.data = java.util.Arrays.copyOf((byte[]) data, size);
+                                        fb.w = width;
+                                        fb.h = height;
+                                        box.set(fb);
+                                        latch.countDown();
+                                    }
                                 }
+                                return null;
                             }
+                            if ("hashCode".equals(n)) return System.identityHashCode(proxy);
+                            if ("equals".equals(n)) return proxy == (args != null && args.length > 0 ? args[0] : null);
+                            if ("toString".equals(n)) return "NobetciPreviewCallback";
+                            return null;
+                        } catch (Throwable t) {
+                            logNote("camera direct: callback hata " + describe(t));
                             return null;
                         }
-                        if ("hashCode".equals(n)) return System.identityHashCode(proxy);
-                        if ("equals".equals(n)) return proxy == (args != null && args.length > 0 ? args[0] : null);
-                        if ("toString".equals(n)) return "NobetciPreviewCallback";
-                        return null;
                     }
                 };
                 Object cb = Proxy.newProxyInstance(loader, new Class<?>[]{cbClass}, h);
@@ -219,7 +249,7 @@ public final class AvmCameraGrabber implements CameraSource {
                 callbackSet = true;
                 Object en = cameraClass.getMethod("enablePreviewCallback", int.class).invoke(cam, PREVIEW_INDEX);
                 if (!Boolean.TRUE.equals(en)) {
-                    log.log("camera direct: enablePreviewCallback rejected (camera id=" + id + ")");
+                    logNote("camera direct: enablePreviewCallback rejected (camera id=" + id + ")");
                     return null;
                 }
                 enabled = true;
@@ -231,14 +261,14 @@ public final class AvmCameraGrabber implements CameraSource {
                 if (!Boolean.TRUE.equals(prev)) {
                     Object sp = cameraClass.getMethod("startPreview").invoke(cam);
                     if (!(sp == null ? true : Boolean.TRUE.equals(sp))) {
-                        log.log("camera direct: startPreview failed (camera id=" + id + ")");
+                        logNote("camera direct: startPreview failed (camera id=" + id + ")");
                         return null;
                     }
                 }
                 started = true;
                 boolean got = latch.await(Math.max(500L, timeoutMs), TimeUnit.MILLISECONDS);
                 if (!got) {
-                    log.log("camera direct: no frame in " + timeoutMs + "ms (camera id=" + id + ")");
+                    logNote("camera direct: no frame in " + timeoutMs + "ms (camera id=" + id + ")");
                     return null;
                 }
                 FrameBox fb = box.get();
@@ -246,7 +276,7 @@ public final class AvmCameraGrabber implements CameraSource {
                 int sw = fb.w;
                 int sh = fb.h;
                 if (!NvFrame.isSurroundStrip(sw, sh)) {
-                    log.log("camera direct: camera id=" + id + " " + sw + "x" + sh + " surround strip degil");
+                    logNote("camera direct: camera id=" + id + " " + sw + "x" + sh + " surround strip degil");
                     return null;
                 }
                 byte[] grid = NvFrame.stripToGrid(fb.data, sw, sh);
@@ -258,21 +288,21 @@ public final class AvmCameraGrabber implements CameraSource {
                 int q = Math.max(10, Math.min(100, jpegQuality));
                 boolean ok = yuv.compressToJpeg(new Rect(0, 0, gw, gh), q, out);
                 if (!ok) {
-                    log.log("camera direct: compressToJpeg false (" + gw + "x" + gh + ")");
+                    logNote("camera direct: compressToJpeg false (" + gw + "x" + gh + ")");
                     return null;
                 }
                 byte[] jpeg = out.toByteArray();
                 long ms = System.currentTimeMillis() - t0;
                 String note = "strip=" + sw + "x" + sh + " grid=" + gw + "x" + gh + " id=" + id;
-                log.log("camera direct: camera id=" + id + " " + sw + "x" + sh + " -> " + gw + "x" + gh
+                logNote("camera direct: camera id=" + id + " " + sw + "x" + sh + " -> " + gw + "x" + gh
                         + " jpeg " + jpeg.length + " B " + ms + "ms");
                 return new DaemonFrame(jpeg, gw, gh, luma, THUMB_W, THUMB_H, ms, note);
             } catch (InvocationTargetException ite) {
                 Throwable c = ite.getCause() != null ? ite.getCause() : ite;
-                log.log("camera direct: hata (id=" + id + ") " + describe(c));
+                logNote("camera direct: hata (id=" + id + ") " + brief(c));
                 return null;
             } catch (Throwable t) {
-                log.log("camera direct: hata (id=" + id + ") " + describe(t));
+                logNote("camera direct: hata (id=" + id + ") " + brief(t));
                 return null;
             } finally {
                 if (cam != null) {
@@ -294,19 +324,50 @@ public final class AvmCameraGrabber implements CameraSource {
                     }
                 }
             }
-        }
     }
 
     @Override
     public String describe() {
-        return loaded && cameraClass != null ? ("AVMCamera(" + loadNote + ")" + (loadNote.isEmpty() ? "" : ""))
+        return loaded && cameraClass != null ? ("AVMCamera(" + loadNote + ")")
                 : ("AVMCamera yok: " + (loadNote.isEmpty() ? "yuklenmedi" : loadNote));
     }
 
     private static String describe(Throwable t) {
-        String m = t.getMessage();
-        if (m == null) m = "";
+        if (t == null) return "?";
+        String name = "";
+        String m = "";
+        try {
+            name = t.getClass().getSimpleName();
+            m = t.getMessage() == null ? "" : t.getMessage();
+        } catch (Throwable ignored) {
+        }
         if (m.length() > 160) m = m.substring(0, 160);
-        return t.getClass().getSimpleName() + ": " + m;
+        return name + ": " + m;
+    }
+
+    /**
+     * Hata ozeti + stack trace'in ilk 8 karesi (tek satir, en fazla 500 karakter).
+     * StackOverflowError'da Throwable'in kendi izi bos olabilir; o zaman mevcut
+     * thread'in yigini kullanilir. Hata olursa yalniz kisa aciklama doner.
+     */
+    public static String brief(Throwable t) {
+        if (t == null) return "?";
+        String s = describe(t);
+        try {
+            StackTraceElement[] st = t.getStackTrace();
+            if (st == null || st.length == 0) st = Thread.currentThread().getStackTrace();
+            StringBuilder sb = new StringBuilder(s);
+            int max = st == null ? 0 : Math.min(st.length, 8);
+            for (int i = 0; i < max; i++) {
+                StackTraceElement e = st[i];
+                if (e == null) continue;
+                sb.append(i == 0 ? " @ " : " <- ").append(e.getClassName()).append('.')
+                        .append(e.getMethodName()).append(':').append(e.getLineNumber());
+            }
+            if (sb.length() > 500) sb.setLength(500);
+            return sb.toString();
+        } catch (Throwable ignored) {
+            return s;
+        }
     }
 }

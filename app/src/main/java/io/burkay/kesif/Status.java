@@ -150,6 +150,7 @@ public final class Status {
             long dmQAge = dmQ > 0 ? (now - dmQ) / 1000 : -1;
             long dmAgo = dmEp > 0 ? (now - dmEp) / 1000 : -1;
             o.put("dmAlive", pr.getBoolean("dm_alive", false) && dmQAge >= 0 && dmQAge < 120);
+            o.put("dmFrozen", pr.getBoolean("dm_frozen", false));
             o.put("dmPid", pr.getInt("dm_pid", 0));
             o.put("dmUid", pr.getString("dm_uid", ""));
             o.put("dmVer", pr.getString("dm_ver", ""));
@@ -233,7 +234,8 @@ public final class Status {
         long dmQAge = dmQ > 0 ? (now - dmQ) / 1000 : -1;
         long dmAgo = dmEp > 0 ? (now - dmEp) / 1000 : -1;
         boolean dmAlive = pr.getBoolean("dm_alive", false) && dmQAge >= 0 && dmQAge < 120;
-        sb.append("shellDaemon: ").append(dmAlive ? "CALISIYOR" : "KAPALI")
+        boolean dmFrozen = dmAlive && pr.getBoolean("dm_frozen", false);
+        sb.append("shellDaemon: ").append(!dmAlive ? "KAPALI" : (dmFrozen ? "DONMUS" : "CALISIYOR"))
                 .append(" pid=").append(pr.getInt("dm_pid", 0))
                 .append(" uid=").append(pr.getString("dm_uid", ""))
                 .append(" hb=").append(pr.getLong("dm_hb", 0))

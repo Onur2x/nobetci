@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 2026-12-31 — donmus daemon otomatik yeniden baslatma + tani parca araligi
+
+- `AdbHelper.daemonEnsure`: launcher `status` ciktisinda `alive=1` olsa bile state
+  `epoch`'u 180 sn'den eskiyse daemon **donmus** sayilir (`LauncherStatus`, saf Java,
+  testli). Donmus daemon en fazla 5 dk'da bir otomatik `stop` + `start` edilir
+  (PID var diye sonsuza kadar donuk kalan 29.12 sureci gibi). `daemonQuery` ozet
+  satiri artik "Shell daemon DONMUS (hb ilerlemiyor)" yazar; durum JSON'una
+  `dmFrozen` eklendi.
+- `ControlLoop.sendDiagText`: tani parcalari arasinda 1.3 sn bekleme ve HTTP 429'da
+  6 sn sonra tekrar deneme (9 parcayi arka arkaya POST etmek ntfy hiz sinirina
+  takiliyordu: `tani gonderilemedi HTTP 429`).
+- Cihazda test edilmedi (NOT_TESTED).
+
 ## 2026-12-31 — PWA akis dayanikliligi (surekli kopma duzeltmesi)
 
 - `docs/index.html`: ntfy uzun akisi 90 sn satir gelmezse olu sayilip yeniden kuruluyor

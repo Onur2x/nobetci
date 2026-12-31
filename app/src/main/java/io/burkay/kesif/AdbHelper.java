@@ -3,6 +3,8 @@ package io.burkay.kesif;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import io.burkay.kesif.daemon.LauncherStatus;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -796,6 +798,9 @@ public final class AdbHelper {
         String apk = daemonKvAny(st, "apk");
         long exitAt = daemonLong(st, "exit_at", 0);
         boolean hasExit = st != null && daemonKv(st, "exit_code") != null;
+        // PID var ama state epoch'u bayat -> surec donmus (hb ilerlemiyor).
+        long stateAgeMs = LauncherStatus.epochAgeMs(st, System.currentTimeMillis());
+        boolean frozen = LauncherStatus.stale(st, System.currentTimeMillis(), LauncherStatus.STALE_MS);
         // BYDMate CommandDaemon durum alanlari (guc/kamera/ag/kuyruk/supervisor).
         String ws = daemonKvAny(st, "wake_lock");
         String wlBackend = daemonKvAny(st, "wl_backend");
@@ -826,6 +831,8 @@ public final class AdbHelper {
         if (pr != null) {
             SharedPreferences.Editor e = pr.edit();
             e.putBoolean("dm_alive", alive);
+            e.putBoolean("dm_frozen", frozen);
+            e.putLong("dm_state_age_ms", stateAgeMs);
             e.putString("dm_ver", ver);
             e.putString("dm_uid", uid);
             e.putInt("dm_pid", pid);
@@ -872,12 +879,13 @@ public final class AdbHelper {
         }
         StringBuilder sb = new StringBuilder();
         if (alive) {
-            sb.append("Shell daemon CALISIYOR: pid=").append(pid)
+            sb.append(frozen ? "Shell daemon DONMUS (hb ilerlemiyor): pid=" : "Shell daemon CALISIYOR: pid=").append(pid)
                     .append(" uid=").append(uid)
                     .append(" hb=").append(hb)
                     .append(" up=").append(daemonKv(st, "up")).append("s")
                     .append(" ver=").append(ver)
                     .append(" wrapper=").append(wpid);
+            if (frozen) sb.append(" stateYas=").append(stateAgeMs / 1000L).append("sn");
         } else {
             sb.append("Shell daemon KAPALI (veya durum okunamadi)");
             if (hasExit) {
@@ -923,7 +931,9 @@ public final class AdbHelper {
             st = cl.shell("sh " + DAEMON_SCRIPT + " status 2>/dev/null", T);
         } catch (Throwable ignored) {
         }
-        boolean alive = st != null && st.contains("alive=1");
+        long nowMs = System.currentTimeMillis();
+        boolean alive = LauncherStatus.alive(st);
+        boolean frozen = LauncherStatus.stale(st, nowMs, LauncherStatus.STALE_MS);
         if (!alive) {
             String startOut = daemonStart(c, cl);
             Trace.log(c, "daemon", "baslatma: " + startOut);
@@ -931,9 +941,36 @@ public final class AdbHelper {
                 Thread.sleep(1500);
             } catch (InterruptedException ignored) {
             }
+        } else if (frozen) {
+            // Proses var ama heartbeat ilerlemiyor (uyku sirasinda donmus olabilir):
+            // en fazla 5 dk'da bir otomatik durdur + baslat (donguye girmesin).
+            SharedPreferences pr = prefs(c);
+            long lastAuto = pr == null ? 0L : pr.getLong("dm_auto_restart_ms", 0L);
+            if (pr != null && nowMs - lastAuto >= AUTO_RESTART_COOLDOWN_MS) {
+                long ageSec = LauncherStatus.epochAgeMs(st, nowMs) / 1000L;
+                Trace.log(c, "daemon", "donmus daemon otomatik yeniden baslatiliyor (state yasi " + ageSec + "sn)");
+                try {
+                    daemonStop(cl);
+                } catch (Throwable ignored) {
+                }
+                try {
+                    Thread.sleep(2500);
+                } catch (InterruptedException ignored) {
+                }
+                String startOut = daemonStart(c, cl);
+                Trace.log(c, "daemon", "otomatik baslatma: " + startOut);
+                pr.edit().putLong("dm_auto_restart_ms", nowMs).apply();
+                try {
+                    Thread.sleep(1500);
+                } catch (InterruptedException ignored) {
+                }
+            }
         }
         return daemonQuery(c, cl);
     }
+
+    /** Donmus daemon'u otomatik yeniden baslatmalar arasi en az sure. */
+    static final long AUTO_RESTART_COOLDOWN_MS = 300_000L;
 
     /** Tek tusla tum kurulum: ADB + erisilebilirlik + izleyici. */
     public static String setup(Context c) {

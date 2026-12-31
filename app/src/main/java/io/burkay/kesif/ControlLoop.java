@@ -106,15 +106,27 @@ public final class ControlLoop {
         }
     }
 
+    /** Tani parcalari arasi bekleme: ntfy hiz siniri (ayni saniyede 9 POST -> 429). */
+    static final long DIAG_CHUNK_GAP_MS = 1300L;
+    static final long DIAG_RETRY_429_MS = 6000L;
+
     /** Tani metnini ntfy'ye duz mesaj(lar) olarak gonderir (dosya eki kullanmaz). */
     private static DiagSendResult sendDiagText(Context cc, String d) {
         java.util.List<String> parts = DiagText.split(d, DiagText.NTFY_CHUNK_BYTES);
         if (parts.isEmpty()) return new DiagSendResult(false, "tani bos");
         String lastErr = "";
+        int retried429 = 0;
         for (int i = 0; i < parts.size(); i++) {
+            if (i > 0 && !sleep(DIAG_CHUNK_GAP_MS)) return new DiagSendResult(false, "tani iptal edildi");
             String body = parts.get(i);
             if (parts.size() > 1) body = "(" + (i + 1) + "/" + parts.size() + ")\n" + body;
             String how = Ntfy.sendRaw(server(cc), topic(cc), "DAEMON LOG", body);
+            if (how != null && how.contains("429") && retried429 < 3) {
+                // Hiz siniri: kisa bekle, ayni parcayi bir kez daha dene.
+                retried429++;
+                if (!sleep(DIAG_RETRY_429_MS)) return new DiagSendResult(false, "tani iptal edildi");
+                how = Ntfy.sendRaw(server(cc), topic(cc), "DAEMON LOG", body);
+            }
             if (how == null || !how.startsWith("ok")) lastErr = String.valueOf(how);
         }
         if (!lastErr.isEmpty()) {

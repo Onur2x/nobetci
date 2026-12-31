@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 2026-12-31 — PWA akis dayanikliligi (surekli kopma duzeltmesi)
+
+- `docs/index.html`: ntfy uzun akisi 90 sn satir gelmezse olu sayilip yeniden kuruluyor
+  (ntfy ~45 sn keepalive yollar); baglanti basliklari 15 sn'de gelmezse istek iptal
+  ediliyor (takili kalma yok); hatalarda 2/4/8/15/30 sn ussel backoff, 429'da
+  `Retry-After` (30-300 sn); akis kapaliyken 15 sn'de bir `poll=1` yedegi mesajlari
+  kacirmiyor; sayfa one gelince / `online` / `pageshow` (bfcache) aninda taze baglanti;
+  `tickLive` bekcisi zamanlayicisi kaybolmus baglantiyi da canlandiriyor.
+- `docs/sw.js`: CACHE `nobetci-v32`.
+- Telefon/cihaz testi: NOT_TESTED.
+
 ## 2026-12-30 — daemon tani logu ntfy'ye duz mesaj olarak ve otomatik gonderilir
 
 - `ControlLoop` `dlog`: `daemon_log.txt` (~16-200 KB) `Ntfy.sendRaw` ile POST ediliyordu; ntfy mesaj

@@ -870,6 +870,8 @@ document.addEventListener('visibilitychange', () => {
   if(document.hidden){ releaseWakeLock(); return; }
   clearAppBadge();
   if(liveCam) acquireWakeLock();
+  // Telefon ekrani kapaninca tarayici akisi dondurur; geri gelince hemen tazele.
+  if(typeof restartStreamIfStale === 'function') restartStreamIfStale(true);
 });
 
 function openLive(cam){
@@ -1825,36 +1827,96 @@ function handleLine(line){
 let sinceSec = Math.floor(Date.now()/1000) - 3600;
 let streaming = false;
 let streamCtl = null, streamGen = 0, retryAt = 0;
+let lastLineMs = 0, streamFails = 0, streamTimer = null, streamOpenTimer = null;
+let pollBusy = false, lastFallbackPoll = Date.now();
+/* ntfy akisi ~45 sn'de bir keepalive yollar; 90 sn satir gelmezse baglanti
+   olu sayilir ve yeniden kurulur. Baglanti basligi 15 sn'de gelmezse takili
+   kalan istek iptal edilir. Akis kurulamiyorsa 15 sn'de bir poll yedegi. */
+const STREAM_STALE_MS = 90000;
+const STREAM_CONNECT_MS = 15000;
+const STREAM_BACKOFF_MS = [2000, 4000, 8000, 15000, 30000];
+
+function clearStreamTimers(){
+  if(streamTimer){ clearTimeout(streamTimer); streamTimer = null; }
+  if(streamOpenTimer){ clearTimeout(streamOpenTimer); streamOpenTimer = null; }
+}
+function scheduleStream(delay, gen){
+  if(streamTimer) clearTimeout(streamTimer);
+  retryAt = Date.now() + delay;
+  streamTimer = setTimeout(() => {
+    streamTimer = null;
+    if(gen !== streamGen) return;
+    startStream();
+  }, delay);
+}
+/* Sayfa one gelince / online olunca / akis bayatlarsa: akisi tazele. */
+function restartStreamIfStale(force){
+  if(navigator.onLine === false) return;
+  const now = Date.now();
+  if(streaming && !force && now - lastLineMs < STREAM_STALE_MS) return;
+  if(!streaming && !force && retryAt > now) return;
+  startStream();
+}
+/* Akis kapali/olu iken bile mesajlar kaybolmasin: kisa poll yedegi. */
+async function fallbackPoll(){
+  if(pollBusy || navigator.onLine === false) return;
+  const now = Date.now();
+  if(streaming && now - lastLineMs < STREAM_STALE_MS) return;
+  if(now - lastFallbackPoll < 15000) return;
+  pollBusy = true; lastFallbackPoll = now;
+  try{
+    const t = topic(); if(!t) return;
+    const r = await fetch(server() + '/' + t + '/json?poll=1&since=' + sinceSec, {cache:'no-store'});
+    if(!r.ok) return;
+    const txt = await r.text();
+    txt.split('\n').forEach(l => {
+      l = l.trim(); if(!l) return;
+      handleLine(l);
+      try{ const o = JSON.parse(l); if(o.time && o.time > sinceSec) sinceSec = o.time; }catch(e){}
+    });
+  }catch(e){} finally { pollBusy = false; }
+}
 
 /* Tek uzun omurlu akis: ntfy hiz limitine takilmaz. */
 async function startStream(){
   const gen = ++streamGen;
+  clearStreamTimers();
   if(streamCtl){ try{ streamCtl.abort(); }catch(e){} }
   const t = topic();
-  if(!t){ DOT.classList.remove('on'); return; }
+  if(!t){ DOT.classList.remove('on'); streaming = false; return; }
   const ctl = new AbortController();
   streamCtl = ctl;
   retryAt = 0;
+  streamOpenTimer = setTimeout(() => {
+    if(gen === streamGen && !streaming){ try{ ctl.abort(); }catch(e){} }
+  }, STREAM_CONNECT_MS);
+  let opened = false;
   try{
     const url = server() + '/' + t + '/json?since=' + sinceSec;
     const res = await fetch(url, {cache:'no-store', signal: ctl.signal});
     if(gen !== streamGen) return;
+    if(streamOpenTimer){ clearTimeout(streamOpenTimer); streamOpenTimer = null; }
     if(res.status === 429){
       DOT.classList.remove('on');
       streaming = false;
-      retryAt = Date.now() + 180000;
-      setTimeout(() => { if(gen === streamGen) startStream(); }, 180000);
+      const ra = parseInt(res.headers.get('Retry-After') || '', 10);
+      const wait = Math.max(30000, Math.min(300000, (isFinite(ra) && ra > 0) ? ra * 1000 : 120000));
+      scheduleStream(wait, gen);
       return;
     }
     if(!res.ok || !res.body){ throw new Error('HTTP ' + res.status); }
+    opened = true;
     DOT.classList.add('on');
     streaming = true;
+    lastLineMs = Date.now();
+    streamFails = 0;
     const reader = res.body.getReader();
     const dec = new TextDecoder();
     let buf = '';
     while(gen === streamGen){
       const {done, value} = await reader.read();
       if(done) break;
+      lastLineMs = Date.now();
       buf += dec.decode(value, {stream:true});
       let idx;
       while((idx = buf.indexOf('\n')) >= 0){
@@ -1868,17 +1930,18 @@ async function startStream(){
     if(gen !== streamGen) return;
   }catch(err){
     if(gen !== streamGen) return;
+    if(streamOpenTimer){ clearTimeout(streamOpenTimer); streamOpenTimer = null; }
     streaming = false;
     DOT.classList.remove('on');
-    retryAt = Date.now() + 15000;
-    setTimeout(() => { if(gen === streamGen) startStream(); }, 15000);
+    if(!opened) streamFails = Math.min(streamFails + 1, STREAM_BACKOFF_MS.length);
+    scheduleStream(opened ? 2000 : STREAM_BACKOFF_MS[Math.max(0, streamFails - 1)], gen);
+    if(!opened) fallbackPoll();
     return;
   }
   if(gen !== streamGen) return;
   streaming = false;
   DOT.classList.remove('on');
-  retryAt = Date.now() + 5000;
-  setTimeout(() => { if(gen === streamGen) startStream(); }, 5000);
+  scheduleStream(2000, gen);
 }
 
 /* Arac/konu degistir: akisi kes, listeyi sifirla, yeniden baglan */
@@ -2149,6 +2212,18 @@ document.querySelectorAll('.tab').forEach(b => b.onclick = () => showTab(b.datas
 /* ---- canli durum / yeniden baglanma gostergesi ---- */
 function tickLive(){
   const now = Date.now();
+  // Akis bekcisi: satir gelmiyorsa (olu soket / donmus arka plan) akisi zorla yenile.
+  if(streaming && now - lastLineMs > STREAM_STALE_MS){
+    try{ if(streamCtl) streamCtl.abort(); }catch(e){}
+    DOT.classList.remove('on');
+    streaming = false;
+    startStream();
+  } else if(!streaming && navigator.onLine !== false && retryAt > 0 && now >= retryAt + 2000 && !streamTimer){
+    // Zamanlayici arka planda kaybolduysa (mobil tarayici) yeniden dene.
+    startStream();
+  } else if(!streaming && navigator.onLine !== false && now - lastFallbackPoll > 20000){
+    fallbackPoll();
+  }
   const o = latestStatus();
   const qa = $('#qAge');
   if(qa) qa.textContent = (o && o._time) ? (Math.max(0, Math.round(now/1000 - o._time)) + ' sn') : '—';
@@ -2647,8 +2722,12 @@ window.addEventListener('offline', () => { updateNetBar(); releaseWakeLock(); })
 window.addEventListener('online', () => {
   updateNetBar();
   if(liveCam) acquireWakeLock();
-  if(!streaming && typeof startStream === 'function') startStream();
+  // Ag geri geldiyse beklemeden taze baglanti kur (eski soket olu olabilir).
+  if(typeof restartStreamIfStale === 'function') restartStreamIfStale(true);
   setTimeout(() => { const b = $('#netbar'); if(b && navigator.onLine !== false) b.classList.remove('show'); }, 2200);
+});
+window.addEventListener('pageshow', (ev) => {
+  if(ev && ev.persisted && typeof restartStreamIfStale === 'function') restartStreamIfStale(true);
 });
 installStateText();
 updateNetBar();

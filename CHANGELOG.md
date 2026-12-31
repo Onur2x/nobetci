@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-12-31 — Kamera son hata metni state/DURUM'a tasinir, dlog log kuyrugu buyutuldu
+
+- Cihaz gozlemi (daemon 24433, build-124): devralmada `camera_fails=79 camera_frames=0` ama
+  handoff kuyrugu 2000 bayt oldugu icin `kamera: ...` satirlari gorunmuyordu.
+- `NobetciDaemon`: `camera_last_err` state alani (son kamera hata metni ~320 char, basarili karede
+  temizlenir). `AdbHelper.daemonQuery` -> `dm_cam_err`, `Status` JSON `dmCamErr`.
+- `DiagHandoff`: ilk kaynak (daemon logu) kuyrugu 32 KB, digerleri 2 KB, toplam 40 KB (DiagText
+  3500 baytlik parcalarla 1.3 sn arayla gonderir); kamera/relaunch hata satirlari logda gorunur.
+  Cihazda test edilmedi (NOT_TESTED).
+
 ## 2026-12-31 — Kapatma isareti yedek tespiti: onTaskRemoved gelmezse gorev yigini + alarm
 
 - Cihaz testi (build-124, 31.12 18:27 TR): kullanici uygulamayi kaydirarak kapatti; daemon

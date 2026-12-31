@@ -816,6 +816,7 @@ public final class AdbHelper {
         String camFails = daemonKvAny(st, "camera_fails");
         String camBytes = daemonKvAny(st, "camera_last_bytes");
         String camCapMs = daemonKvAny(st, "camera_last_capture_ms");
+        String camErr = daemonKvAny(st, "camera_last_err");
         String motionTrig = daemonKvAny(st, "motion_triggers");
         String events = daemonKvAny(st, "events");
         String queued = daemonKvAny(st, "queued");
@@ -865,6 +866,7 @@ public final class AdbHelper {
             e.putString("dm_camera_fails", camFails);
             e.putString("dm_camera_last_bytes", camBytes);
             e.putString("dm_camera_last_capture_ms", camCapMs);
+            e.putString("dm_cam_err", camErr);
             e.putString("dm_motion_triggers", motionTrig);
             e.putString("dm_events", events);
             e.putString("dm_queued", queued);

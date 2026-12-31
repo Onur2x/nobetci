@@ -16,10 +16,12 @@ public final class DiagHandoff {
     public static final String REQUEST = "daemon_log.request";
     public static final String OUTPUT = "daemon_log.txt";
     public static final int MAX_CURRENT_BYTES = 200_000;
-    /** Her kaynaktan alinan kuyruk: handoff kucuk kalir, ntfy mesajlarina sigar. */
+    /** Ilk kaynak (daemon logu) icin kuyruk: kamera/relaunch hata satirlari gorunsun. */
+    public static final int MAX_LOG_BYTES = 32_000;
+    /** Diger kaynaklardan alinan kuyruk (err, wakelock, state, life, eski log). */
     public static final int MAX_SOURCE_BYTES = 2_000;
-    /** Toplam handoff siniri: en fazla ~2 ntfy mesaji (3500 baytlik parcalar). */
-    public static final int MAX_TOTAL_BYTES = 6_000;
+    /** Toplam handoff siniri: ~9-10 ntfy mesaji (3500 baytlik parcalar, 1.3 sn arayla). */
+    public static final int MAX_TOTAL_BYTES = 40_000;
 
     private DiagHandoff() {
     }
@@ -35,8 +37,11 @@ public final class DiagHandoff {
             sb.append("daemon handoff at ").append(nowMs).append('\n');
             if (sources != null) {
                 int budget = MAX_TOTAL_BYTES;
+                int idx = 0;
                 for (File f : sources) {
                     if (f == null) continue;
+                    int perSource = idx == 0 ? MAX_LOG_BYTES : MAX_SOURCE_BYTES;
+                    idx++;
                     String head = "=== " + f.getAbsolutePath() + " ("
                             + (f.isFile() ? f.length() : 0) + " bytes) ===\n";
                     int room = budget - head.length();
@@ -44,7 +49,7 @@ public final class DiagHandoff {
                         sb.append("... (tani boyut siniri: diger kaynaklar atlandi)\n");
                         break;
                     }
-                    int cap = Math.min(MAX_SOURCE_BYTES, room);
+                    int cap = Math.min(perSource, room);
                     String body = tailText(f, cap);
                     sb.append(head);
                     if (body == null || body.isEmpty()) sb.append("(yok/bos)\n");

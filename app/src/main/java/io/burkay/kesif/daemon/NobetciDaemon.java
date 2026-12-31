@@ -117,6 +117,8 @@ public final class NobetciDaemon {
     private int camFails;
     private boolean camOk;
     private String camState = "kapali";
+    /** Son kamera hata metni (state'e yazilir; handoff/DURUM'da gorunur). */
+    private String camLastErr = "";
     private long camFrames;
     private long camLastBytes;
     private long camLastMs;
@@ -597,6 +599,7 @@ public final class NobetciDaemon {
         long capMs = System.currentTimeMillis() - t0;
         if (camFails > 0) logLine("kamera: tekrar calisiyor (hata=" + camFails + " giderildi)");
         camFails = 0;
+        camLastErr = "";
         camOk = true;
         camState = "ok";
         camFrames++;
@@ -679,6 +682,9 @@ public final class NobetciDaemon {
     }
 
     private void logCamFail(String why) {
+        String s = oneLine(why);
+        if (s.length() > 320) s = s.substring(0, 320);
+        camLastErr = s;
         logLine("kamera: " + why);
     }
 
@@ -1003,6 +1009,7 @@ public final class NobetciDaemon {
         sb.append("camera_last_bytes=").append(camLastBytes).append('\n');
         sb.append("camera_last_ms=").append(camLastMs).append('\n');
         sb.append("camera_last_capture_ms=").append(camLastCaptureMs).append('\n');
+        sb.append("camera_last_err=").append(camLastErr).append('\n');
         sb.append("motion_triggers=").append(motionTriggers).append('\n');
         sb.append("events=").append(store == null ? 0 : store.eventCount()).append('\n');
         sb.append("queued=").append(store == null ? 0 : store.pendingCount()).append('\n');

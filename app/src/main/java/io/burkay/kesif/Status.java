@@ -184,6 +184,7 @@ public final class Status {
             o.put("dmCameraFails", pr.getString("dm_camera_fails", ""));
             o.put("dmCameraLastBytes", pr.getString("dm_camera_last_bytes", ""));
             o.put("dmCameraLastCaptureMs", pr.getString("dm_camera_last_capture_ms", ""));
+            o.put("dmCamErr", pr.getString("dm_cam_err", ""));
             o.put("dmMotionTriggers", pr.getString("dm_motion_triggers", ""));
             o.put("dmEvents", pr.getString("dm_events", ""));
             o.put("dmQueued", pr.getString("dm_queued", ""));

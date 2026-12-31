@@ -108,24 +108,21 @@ public final class ControlLoop {
 
     /** Tani parcalari arasi bekleme: ntfy hiz siniri (ayni saniyede 9 POST -> 429). */
     static final long DIAG_CHUNK_GAP_MS = 1300L;
-    static final long DIAG_RETRY_429_MS = 6000L;
 
     /** Tani metnini ntfy'ye duz mesaj(lar) olarak gonderir (dosya eki kullanmaz). */
     private static DiagSendResult sendDiagText(Context cc, String d) {
         java.util.List<String> parts = DiagText.split(d, DiagText.NTFY_CHUNK_BYTES);
         if (parts.isEmpty()) return new DiagSendResult(false, "tani bos");
         String lastErr = "";
-        int retried429 = 0;
         for (int i = 0; i < parts.size(); i++) {
             if (i > 0 && !sleep(DIAG_CHUNK_GAP_MS)) return new DiagSendResult(false, "tani iptal edildi");
             String body = parts.get(i);
             if (parts.size() > 1) body = "(" + (i + 1) + "/" + parts.size() + ")\n" + body;
             String how = Ntfy.sendRaw(server(cc), topic(cc), "DAEMON LOG", body);
-            if (how != null && how.contains("429") && retried429 < 3) {
-                // Hiz siniri: kisa bekle, ayni parcayi bir kez daha dene.
-                retried429++;
-                if (!sleep(DIAG_RETRY_429_MS)) return new DiagSendResult(false, "tani iptal edildi");
-                how = Ntfy.sendRaw(server(cc), topic(cc), "DAEMON LOG", body);
+            if (how != null && how.contains("429")) {
+                // Gunluk/hiz limiti doldu: kalan parcalari zorlamak kotayi yakmaz,
+                // Ntfy kapisi bekleme suresi koydu; tekrar sonraki turda denenir.
+                return new DiagSendResult(false, "tani gonderilemedi 429 (ntfy limit; sonra denenecek)");
             }
             if (how == null || !how.startsWith("ok")) lastErr = String.valueOf(how);
         }
@@ -133,6 +130,15 @@ public final class ControlLoop {
             return new DiagSendResult(false, "tani gonderilemedi " + lastErr);
         }
         return new DiagSendResult(true, "tani gonderildi (" + parts.size() + " parca)");
+    }
+
+    private static void markAutoDiag(Context cc, long nextMs) {
+        lastAutoDiagMs = nextMs;
+        try {
+            cc.getSharedPreferences("ayar", Context.MODE_PRIVATE).edit()
+                    .putLong("auto_diag_ms", nextMs).apply();
+        } catch (Throwable ignored) {
+        }
     }
 
     /**
@@ -146,7 +152,14 @@ public final class ControlLoop {
         Thread t = new Thread(() -> {
             synchronized (AUTO_DIAG_LOCK) {
                 long now = System.currentTimeMillis();
+                // Surec her yeniden basladiginda log yeniden gitmesin: son gonderim
+                // zamani prefs'te kalici (eski surec 134 DAEMON LOG mesaji uretti).
+                if (lastAutoDiagMs <= 0) {
+                    lastAutoDiagMs = cc.getSharedPreferences("ayar", Context.MODE_PRIVATE)
+                            .getLong("auto_diag_ms", 0L);
+                }
                 if (lastAutoDiagMs > 0 && now - lastAutoDiagMs < AUTO_DIAG_INTERVAL_MS) return;
+                if (Ntfy.rateLimited()) return;
                 try {
                     java.io.File f = new java.io.File(DaemonBridge.diagDir(cc), DaemonBridge.DIAG_OUT);
                     long beforeMod = f.isFile() ? f.lastModified() : 0L;
@@ -162,16 +175,16 @@ public final class ControlLoop {
                         d = "";
                     }
                     if (d.isEmpty()) {
-                        // Daemon cevap vermedi (kapali olabilir): 5 dk sonra tekrar dene, spam yok.
-                        lastAutoDiagMs = now - AUTO_DIAG_INTERVAL_MS + 5 * 60_000L;
+                        // Daemon cevap vermedi (kapali olabilir): 10 dk sonra tekrar dene, spam yok.
+                        markAutoDiag(cc, now - AUTO_DIAG_INTERVAL_MS + 10 * 60_000L);
                         return;
                     }
                     DiagSendResult sr = sendDiagText(cc, d);
                     if (sr.ok) {
-                        lastAutoDiagMs = System.currentTimeMillis();
+                        markAutoDiag(cc, System.currentTimeMillis());
                     } else {
-                        // Gonderilemedi: 2 dk sonra tekrar dene.
-                        lastAutoDiagMs = now - AUTO_DIAG_INTERVAL_MS + 2 * 60_000L;
+                        // Gonderilemedi (orn. 429): 10 dk sonra tekrar dene (2 dk degil).
+                        markAutoDiag(cc, now - AUTO_DIAG_INTERVAL_MS + 10 * 60_000L);
                     }
                 } catch (Throwable ignored) {
                 }
@@ -395,7 +408,7 @@ public final class ControlLoop {
         Diag.event(c, "cmd", "info", "AUTHENTICATED", cmd);
         Diag.event(c, "cmd", "info", "EXECUTING", cmd);
         if ("stat".equals(cmd)) {
-            sendStatus();
+            sendStatusForce();
         } else if ("diag".equals(cmd)) {
             sendDiag();
         } else if ("foto".equals(cmd)) {
@@ -801,19 +814,38 @@ public final class ControlLoop {
         }
     }
 
+    /** Otomatik DURUM'lar arasi en az sure: UI/olay firtinasi ntfy kotasini yakmasin. */
+    static final long STATUS_MIN_GAP_MS = 30_000L;
+
     /** DURUM'u cagiran thread'i bloklamadan ayri bir thread'de gonderir. */
     public static void sendStatusAsync(Context c) {
+        sendStatusAsync(c, false);
+    }
+
+    /** force=true (orn. PWA 'stat'): 30 sn kuralina bakmadan hemen gonderir. */
+    public static void sendStatusAsync(Context c, boolean force) {
         if (c != null) app = c.getApplicationContext();
-        Thread t = new Thread(ControlLoop::sendStatus, "control-status");
+        final boolean f = force;
+        Thread t = new Thread(() -> sendStatus(f), "control-status");
         t.setDaemon(true);
         t.start();
+    }
+
+    /** PWA stat istegi: kuraldan bagimsiz hemen DURUM. */
+    public static void sendStatusForce() {
+        sendStatus(true);
     }
 
     /**
      * DURUM yayinlar; sonucu (ok/hata) prefs'e ve park/log.txt'ye yazar.
      * Ayni anda birden fazla DURUM gitmemesi icin STATUS_LOCK ile siralanir.
+     * Otomatik cagrilarda son basarili DURUM'dan 30 sn gecmeden tekrar gonderilmez.
      */
     public static void sendStatus() {
+        sendStatus(false);
+    }
+
+    private static void sendStatus(boolean force) {
         Context c = ctx();
         if (c == null) return;
         synchronized (STATUS_LOCK) {
@@ -821,9 +853,13 @@ public final class ControlLoop {
                 SharedPreferences pr = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
                 String topic = pr.getString("ntfy_topic", Ntfy.DEFAULT_TOPIC);
                 if (topic == null || topic.trim().isEmpty()) return;
+                long now = System.currentTimeMillis();
+                long prevOk = Math.max(lastStatusOkMs, pr.getLong("status_ok_ms", 0));
+                if (!force && prevOk > 0 && now - prevOk < STATUS_MIN_GAP_MS) return;
+                if (Ntfy.rateLimited()) return;
                 String server = Ntfy.fromPrefs(pr);
                 String res = Ntfy.sendRaw(server, topic, "DURUM", Status.json(c));
-                long now = System.currentTimeMillis();
+                now = System.currentTimeMillis();
                 boolean ok = res != null && res.startsWith("ok");
                 if (ok) {
                     lastStatusOkMs = now;

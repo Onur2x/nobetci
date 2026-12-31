@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 2026-12-31 — ntfy 429 kotasi: mesaj firtinasi kisildi, surec geneli geri cekilme
+
+- Gonderim 429 alinca `Ntfy` surec geneli kapi koyuyor (Retry-After ya da 60/120/240/480/900 sn
+  artan bekleme); kapi acikken `sendRaw`/`sendMessage`/`sendPhoto`/`sendFile`/`sendVideo` istek
+  atmadan `429 beklemede Nsn` donuyor, basarili gonderimde sifirlaniyor. `NtfyBackoffTest` (2 test).
+- Otomatik `DURUM` en fazla 30 sn'de bir (son basarili DURUM prefs `status_ok_ms`); PWA `stat`
+  komutu `sendStatusForce()` ile kuraldan bagimsiz. UI/olay firtinasi kotayi yakmiyor.
+- `autoDiagTick` son gonderim zamanini prefs `auto_diag_ms`'te tutuyor (surec her basladiginda
+  log yeniden gitmiyor; eski surec 134 `DAEMON LOG` uretti), 429'da kalan parcalari birakip
+  10 dk sonra tekrar deniyor.
+- `OTO` tani mesajlari 5 dk'da bir (eski 15 sn), `noteNow` genel 60 sn / ayni mesaj 3 dk.
+- Cihazda test edilmedi (NOT_TESTED); birim testleri + derleme yerel.
+
 ## 2026-12-31 — donmus daemon otomatik yeniden baslatma + tani parca araligi
 
 - `AdbHelper.daemonEnsure`: launcher `status` ciktisinda `alive=1` olsa bile state

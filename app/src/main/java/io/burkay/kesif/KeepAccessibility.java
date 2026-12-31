@@ -270,7 +270,8 @@ public class KeepAccessibility extends AccessibilityService {
             boolean send;
             synchronized (KeepAccessibility.class) {
                 long now = System.currentTimeMillis();
-                send = now - lastNtfyAt > 15000;
+                // ntfy gunluk kotasi: OTO tani mesajlari 5 dk'da bir (eski 15 sn kotayi yiyordu).
+                send = now - lastNtfyAt > 300000L;
                 if (send) lastNtfyAt = now;
             }
             if (send) {
@@ -307,7 +308,8 @@ public class KeepAccessibility extends AccessibilityService {
             boolean send;
             synchronized (KeepAccessibility.class) {
                 long now = System.currentTimeMillis();
-                send = !msg.equals(lastForcedMsg) || now - lastForcedAt > 30000L;
+                send = now - lastNtfyAt > 60000L
+                        && (!msg.equals(lastForcedMsg) || now - lastForcedAt > 180000L);
                 if (send) {
                     lastForcedMsg = msg;
                     lastForcedAt = now;

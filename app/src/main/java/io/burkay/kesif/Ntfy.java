@@ -24,6 +24,69 @@ public final class Ntfy {
     private final String server;
     private final String topic;
 
+    /**
+     * 429 (gunluk mesaj/hiz limiti) sonrasi surec geneli kapı: limit doluyken
+     * her istek yeni 429 uretip kotayi ve baglantiyi zorlamasin. Basarili bir
+     * gonderimde sifirlanir. Retry-After varsa onunla, yoksa 60/120/240/480/900sn
+     * artan bekleme uygulanir.
+     */
+    private static volatile long rateLimitedUntilMs = 0L;
+    private static volatile int rateLimitStreak = 0;
+    public static final long RATE_LIMIT_MAX_BACKOFF_MS = 900_000L;
+
+    public static boolean rateLimited() {
+        return System.currentTimeMillis() < rateLimitedUntilMs;
+    }
+
+    public static long rateLimitedLeftSec() {
+        long left = rateLimitedUntilMs - System.currentTimeMillis();
+        return left <= 0 ? 0 : (left + 999) / 1000;
+    }
+
+    /** 429 sonrasi bekleme suresi (ms); test edilebilir saf hesap. */
+    public static long backoffMs(int streak, int retryAfterSec) {
+        if (retryAfterSec > 0) {
+            return Math.max(15_000L, Math.min(RATE_LIMIT_MAX_BACKOFF_MS, retryAfterSec * 1000L));
+        }
+        long mult = 1L << Math.min(Math.max(0, streak), 4);
+        return Math.min(RATE_LIMIT_MAX_BACKOFF_MS, 60_000L * mult);
+    }
+
+    static synchronized void noteRateLimit(HttpURLConnection c) {
+        int retry = 0;
+        try {
+            if (c != null) {
+                String ra = c.getHeaderField("Retry-After");
+                if (ra != null) retry = Integer.parseInt(ra.trim());
+            }
+        } catch (Throwable ignored) {
+        }
+        long wait = backoffMs(rateLimitStreak, retry);
+        rateLimitStreak = Math.min(rateLimitStreak + 1, 8);
+        rateLimitedUntilMs = System.currentTimeMillis() + wait;
+    }
+
+    static synchronized void noteOk() {
+        if (rateLimiterHeld()) {
+            rateLimitStreak = 0;
+            rateLimitedUntilMs = 0L;
+        }
+    }
+
+    private static boolean rateLimiterHeld() {
+        return rateLimitStreak > 0 || rateLimitedUntilMs > 0L;
+    }
+
+    /** Testler icin: kapıyı sifirla. */
+    public static synchronized void resetRateLimit() {
+        rateLimitStreak = 0;
+        rateLimitedUntilMs = 0L;
+    }
+
+    private static String gated() {
+        return rateLimited() ? "hata: 429 beklemede " + rateLimitedLeftSec() + "sn" : null;
+    }
+
     public Ntfy(String server, String topic) {
         this.server = norm(server);
         this.topic = topic == null ? "" : topic.trim();
@@ -54,6 +117,8 @@ public final class Ntfy {
 
     public String sendMessage(String title, String body, int priority) {
         if (!configured()) return "konu bos";
+        String gate = gated();
+        if (gate != null) return gate;
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(server + "/" + topic).openConnection();
@@ -69,6 +134,8 @@ public final class Ntfy {
             os.close();
             String r = read(c);
             int code = c.getResponseCode();
+            if (code == 429) noteRateLimit(c);
+            else if (code >= 200 && code < 300) noteOk();
             return (code >= 200 && code < 300 ? "ok(" + code + ") " : "HTTP " + code + " ") + r;
         } catch (Throwable t) {
             return "hata: " + t;
@@ -79,6 +146,8 @@ public final class Ntfy {
 
     public String sendPhoto(File photo, String title, String caption, int priority) {
         if (!configured()) return "konu bos";
+        String gate = gated();
+        if (gate != null) return gate;
         if (photo == null || !photo.exists()) return "foto yok";
         HttpURLConnection c = null;
         try {
@@ -103,6 +172,8 @@ public final class Ntfy {
             os.close();
             String r = read(c);
             int code = c.getResponseCode();
+            if (code == 429) noteRateLimit(c);
+            else if (code >= 200 && code < 300) noteOk();
             return (code >= 200 && code < 300 ? "ok(" + code + ") " : "HTTP " + code + " ") + r;
         } catch (Throwable t) {
             return "hata: " + t;
@@ -118,6 +189,8 @@ public final class Ntfy {
      */
     public String sendFile(File file, String title, String caption, int priority, String contentType) {
         if (!configured()) return "konu bos";
+        String gate = gated();
+        if (gate != null) return gate;
         if (file == null || !file.exists()) return "dosya yok";
         HttpURLConnection c = null;
         try {
@@ -142,6 +215,8 @@ public final class Ntfy {
             os.close();
             String r = read(c);
             int code = c.getResponseCode();
+            if (code == 429) noteRateLimit(c);
+            else if (code >= 200 && code < 300) noteOk();
             return (code >= 200 && code < 300 ? "ok(" + code + ") " : "HTTP " + code + " ") + r;
         } catch (Throwable t) {
             return "hata: " + t;
@@ -153,6 +228,8 @@ public final class Ntfy {
     /** Video eki (MP4) gonderir. ntfy.sh eki siniri ~15MB; buyukse cagiran taraf kirmali. */
     public String sendVideo(File video, String title, String caption, int priority) {
         if (!configured()) return "konu bos";
+        String gate = gated();
+        if (gate != null) return gate;
         if (video == null || !video.exists()) return "video yok";
         HttpURLConnection c = null;
         try {
@@ -177,6 +254,8 @@ public final class Ntfy {
             os.close();
             String r = read(c);
             int code = c.getResponseCode();
+            if (code == 429) noteRateLimit(c);
+            else if (code >= 200 && code < 300) noteOk();
             return (code >= 200 && code < 300 ? "ok(" + code + ") " : "HTTP " + code + " ") + r;
         } catch (Throwable t) {
             return "hata: " + t;
@@ -214,6 +293,8 @@ public final class Ntfy {
     /** Basit ham mesaj gonderir (DURUM gibi). Anahtar/deger JSON olabilir. */
     public static String sendRaw(String server, String topic, String title, String body) {
         if (topic == null || topic.trim().isEmpty()) return "konu bos";
+        String gate = gated();
+        if (gate != null) return gate;
         String srv = norm(server);
         HttpURLConnection c = null;
         try {
@@ -227,6 +308,8 @@ public final class Ntfy {
             os.write(body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8));
             os.close();
             int code = c.getResponseCode();
+            if (code == 429) noteRateLimit(c);
+            else if (code >= 200 && code < 300) noteOk();
             return code >= 200 && code < 300 ? "ok(" + code + ")" : "HTTP " + code;
         } catch (Throwable t) {
             return "hata: " + t;

@@ -119,6 +119,8 @@ public final class NobetciDaemon {
     private String camState = "kapali";
     /** Son kamera hata metni (state'e yazilir; handoff/DURUM'da gorunur). */
     private String camLastErr = "";
+    /** Ekran yetenek probe JSON'u (bilgi amacli; ekrani degistirmez). */
+    private String ekranProbe = "";
     private long camFrames;
     private long camLastBytes;
     private long camLastMs;
@@ -357,6 +359,17 @@ public final class NobetciDaemon {
                 + " app_supervisor=" + cfg.supervisorEnabled + " app_pkg=" + cfg.appPkg
                 + " beacon=" + appBeaconFile.getAbsolutePath());
         logLine("kamera: " + (camera == null ? "yok (enjekte/test)" : camera.describe()));
+        try {
+            ekranProbe = EkranNobeti.probe(new PowerWakeLock.LogSink() {
+                @Override
+                public void log(String msg) {
+                    logLine(msg);
+                }
+            });
+        } catch (Throwable t) {
+            ekranProbe = "{\"hata\":\"" + t.getClass().getSimpleName() + "\"}";
+            logLine("ekran probe hata: " + t.getClass().getSimpleName());
+        }
         long er = elapsedRealtime();
         long up = uptimeMillis();
         if (er > 0 && up > 0) prevSuspendedMs = ParkWakePolicy.deepSleepMs(er, up);
@@ -1010,6 +1023,7 @@ public final class NobetciDaemon {
         sb.append("camera_last_ms=").append(camLastMs).append('\n');
         sb.append("camera_last_capture_ms=").append(camLastCaptureMs).append('\n');
         sb.append("camera_last_err=").append(camLastErr).append('\n');
+        sb.append("ekran_probe=").append(oneLine(ekranProbe)).append('\n');
         sb.append("motion_triggers=").append(motionTriggers).append('\n');
         sb.append("events=").append(store == null ? 0 : store.eventCount()).append('\n');
         sb.append("queued=").append(store == null ? 0 : store.pendingCount()).append('\n');

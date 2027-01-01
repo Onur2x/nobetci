@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 2027-01-01 — Faz 1 iskeleti: EkranNobeti (probe, kira dosyasi, parktaKapali saf Java)
+
+- Yoldas plani Faz 1 (`nobet/acik=false` iken hicbir davranis degismez):
+  `daemon/EkranNobeti.java`: saf Java yardimcilar (kira `pid:bitisElapsedRealtime`, sure karari,
+  `parktaKapaliKarari` = guc 0 && vites auto 1.0 && hiz 0, karartti damgasi 1sa yenile/24sa sil,
+  probe JSON, uyari `am start` komutu/karari) + reflection tabanli `probe()` (PowerManager /
+  IPowerManager `TurnBacklightOn/TurnBacklightOff/wakeUp/TurnBacklightOnWithLock`, `accanimation`
+  servisi, `services.jar` sha256) + `gorev()` (flock kilidi, kira yazma/tazeleme 500 ms, sure+13 sn
+  sonra birakma, 64 KB log) + `ekranAc/ekranKapat` (yalniz dogrulanmis imza ile reflection).
+- Daemon baslarken `probe()` bir kez calisir; state `ekran_probe=`, prefs `dm_ekran_probe`,
+  DURUM `ekranProbe` (bilgi amacli; ekrani acmaz/degistirmez). `gorev()`/`uyariyiAc()` Faz 1'de
+  cagrilmaz. BYD guc/vites/hiz servisi bu buildde yok (`bydApi:false`, tahmin edilmedi).
+- `EkranNobetiTest` (10 test). Cihazda test edilmedi (NOT_TESTED).
+
 ## 2026-12-31 — Kamera son hata metni state/DURUM'a tasinir, dlog log kuyrugu buyutuldu
 
 - Cihaz gozlemi (daemon 24433, build-124): devralmada `camera_fails=79 camera_frames=0` ama

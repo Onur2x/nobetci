@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2027-01-01 — ADB surekli onay penceresi: arka plan baglantisi 120 sn bekler, hold 30 dk
+
+- `AdbHelperService` arka plan dongusu `connQuick` (2.5 sn) yerine `conn` (120 sn)
+  kullaniyor: RSA onay penceresi soket kapanmadan acik kalir, kullanici/bilgisayar
+  "Her zaman izin ver"i tiklayabilir; onay gelmezse baglanti kurulamaz ve hold devreye
+  girer. Eskiden 2.5 sn'de kapanan pencere her 45 sn..15 dk'lik denemede tekrar
+  aciliyordu.
+- `AdbHelper.HOLD_RETRY_MS` 10 dk -> 30 dk (onay penceresi algilandiktan sonra arka plan
+  ADB denemeleri 30 dk duraklar; kullanici menuden baglan deyince hold temizlenir).
+
 ## 2027-01-01 — "Kendiliginden aciliyor" duzeltmesi: supervisor/ADB arka plan baslatma + uygulama Trace tani
 
 - `AppSupervisor.activityCommand` artik `am start -n <pkg>/.MainActivity` degil

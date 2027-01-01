@@ -68,8 +68,11 @@ public class AdbHelperService extends Service {
                 // arka planda deneme yapma (aracin uyarisini tekrarlamamak icin).
                 if (AdbHelper.onHold(app)) continue;
                 try {
-                    // Arka plan: RSA onay penceresi 2 dk bloke etmesin (connQuick).
-                    AdbClient cl = AdbHelper.connQuick(app);
+                    // RSA onay penceresi acik kalir (conn = 120 sn bekleme): eskiden
+                    // connQuick (2.5 sn) soketi kapatinca pencere kapaniyor, kullanici
+                    // "Her zaman izin ver"e yetisemiyor ve onay her denemede tekrar
+                    // soruluyordu. Onay gelmezse asagida hold (30 dk) devreye girer.
+                    AdbClient cl = AdbHelper.conn(app);
                     if (cl == null) {
                         wasConnected = false;
                         consecFails++;

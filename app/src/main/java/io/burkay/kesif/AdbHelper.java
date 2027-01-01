@@ -38,7 +38,8 @@ public final class AdbHelper {
      * dolunca bir kez yeniden denenir (kullanici araç ekraninda onaylamis olabilir).
      * Boylece hold sonsuza kadar kalip ADB yolunu kilitlemez.
      */
-    static final long HOLD_RETRY_MS = 10 * 60 * 1000L;
+    /** Onay penceresi sonrasi arka plan ADB denemelerinin duraklatilma suresi. */
+    static final long HOLD_RETRY_MS = 30 * 60 * 1000L;
 
     /** Durum JSON'u / tani icin ADB bekleme ve RSA otomasyon alanlari. */
     static final String PREF_WAIT_REASON = "adb_wait_reason";

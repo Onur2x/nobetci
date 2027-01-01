@@ -42,4 +42,26 @@ public class AvmCameraGrabberBriefTest {
     private static int recurse(int n) {
         return recurse(n + 1) + 1;
     }
+
+    @Test
+    public void rgbaLumaThumbOrtalamaLuma() {
+        // 4x2 RGBA: sol yari kirmizi (luma ~76), sag yari yesil (luma ~149).
+        byte[] rgba = new byte[4 * 2 * 4];
+        for (int y = 0; y < 2; y++) {
+            for (int x = 0; x < 4; x++) {
+                int i = (y * 4 + x) * 4;
+                if (x < 2) {
+                    rgba[i] = (byte) 255;
+                } else {
+                    rgba[i + 1] = (byte) 255;
+                }
+            }
+        }
+        int[] t = AvmCameraGrabber.rgbaLumaThumb(rgba, 4, 2, 2, 1);
+        assertEquals(2, t.length);
+        assertEquals(76, t[0]);
+        assertEquals(149, t[1]);
+        // Gecersiz argumanlarda sifir dizisi (istisna yok).
+        assertEquals(4, AvmCameraGrabber.rgbaLumaThumb(null, 4, 2, 2, 2).length);
+    }
 }

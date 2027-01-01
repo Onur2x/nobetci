@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## 2027-01-01 — Yoldas kamera yolu: AVMCamera.addTexture + SurfaceTexture/EGL okuyucu
+
+- Yoldas PanoramaKamera/KareYakalayici bytecode'undan cikarildi: `AVMCamera.startPreview()`
+  once `addTexture(SurfaceTexture, slot)` (veya merkez id 5 icin `addPreviewSurface`) ile
+  bir cikis ister; eski setPreviewCallback yolunda cikis olmadigi icin `startPreview failed`
+  aliniyordu.
+- Yeni `AvmEglOkuyucu`: GL thread'de (HandlerThread "nobetci-egl") EGL14 pbuffer 640x480 +
+  GL_TEXTURE_EXTERNAL_OES doku + shader + `SurfaceTexture(1280x960)`; OnFrameAvailable ->
+  `updateTexImage` + `getTransformMatrix` + draw + `glReadPixels` RGBA; `kapat()` tum EGL
+  kaynaklarini birakir.
+- `AvmCameraGrabber.captureLocked` yeniden yazildi: `getCameraId("pano_h")` (statik) -> `open(id)`
+  -> `addTexture(st, slot)` (slot 1,0,2..6 sirayla TRUE olani, log) -> `setEventCallback(null)`
+  -> `startPreview()` -> kare bekle -> RGBA (dikey cevrilmis) -> 48x36 luma grid + JPEG
+  (640x480) -> `DaemonFrame`. Eski setPreviewCallback/IPreviewCallback/NvFrame kaldirildi;
+  `rgbaLumaThumb` static + testi (`AvmCameraGrabberBriefTest`).
+- Cihaz testi NOT_TESTED: daemon devralmasinda `camera direct: camera id=.. 640x480 slot=..
+  egl -> jpeg ...` ve `camera_frames>0` bekleniyor.
+
 ## 2027-01-01 — ADB surekli onay penceresi: arka plan baglantisi 120 sn bekler, hold 30 dk
 
 - `AdbHelperService` arka plan dongusu `connQuick` (2.5 sn) yerine `conn` (120 sn)

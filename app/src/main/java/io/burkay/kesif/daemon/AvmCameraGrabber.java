@@ -1,35 +1,27 @@
 package io.burkay.kesif.daemon;
 
-import android.graphics.ImageFormat;
-import android.graphics.Rect;
-import android.graphics.YuvImage;
-
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 
 import dalvik.system.PathClassLoader;
 
 /**
- * BYDMate BmmCameraGrabber.kt + NvFrame.kt'nin Java karsiligi (saf reflection):
+ * AVMCamera onizleme karesi alici (saf reflection). Yoldas'in PanoramaKamera +
+ * KareYakalayici yolunun sadelestirilmis Java karsiligi:
  *
  *   /system/framework/bmmcamera.jar -> android.hardware.AVMCamera
- *   BmmCameraInfo.getCameraId("pano_h"/"pano_l") yoksa id=1 (surround pano)
- *   open(id) (once public static open(int), sonra private constructor + open())
- *   setPreviewCallback(IPreviewCallback) -> enablePreviewCallback(0) -> startPreview()
- *   callback: onPreview(ByteArray plane, int w, int h) NV21 strip, kopyalanir
- *   NvFrame: 4 tile'li surround strip -> 2x2 grid (2560x1920) -> YuvImage JPEG
- *   finally: disablePreviewCallback, stopPreview, close
+ *   BmmCameraInfo.getCameraId("pano_h"/"pano_l") yoksa id=1
+ *   open(id) -> addTexture(SurfaceTexture, slot) -> startPreview()
+ *   kare: SurfaceTexture (GL_TEXTURE_EXTERNAL_OES) -> EGL shader -> glReadPixels RGBA
+ *   -> 640x480 Bitmap JPEG + 48x36 luma indeksi
+ *   finally: stopPreview, close, EGL/SurfaceTexture birak
  *
- * Kamera yoksa/izin yoksa/istisna olursa null doner ve neden loglanir.
- * SELinux veya kamera guvenlik kontrolleri zorlanmaz; yalniz mevcut
- * sistem kutuphanesi cagrilir.
+ * Eski setPreviewCallback/enablePreviewCallback yolu bu aracta startPreview
+ * reddettigi icin (cikis Surface'i yoktu) kaldirildi. Kamera yoksa/izin
+ * yoksa/istisna olursa null doner ve neden loglanir. SELinux veya kamera
+ * guvenlik kontrolleri zorlanmaz; yalniz mevcut sistem kutuphanesi cagrilir.
  */
 public final class AvmCameraGrabber implements CameraSource {
 
@@ -173,12 +165,6 @@ public final class AvmCameraGrabber implements CameraSource {
         return cam;
     }
 
-    private static final class FrameBox {
-        byte[] data;
-        int w;
-        int h;
-    }
-
     @Override
     public DaemonFrame capture(long timeoutMs, int jpegQuality) {
         synchronized (this) {
@@ -193,137 +179,145 @@ public final class AvmCameraGrabber implements CameraSource {
         }
     }
 
+    /** Frame boyutlari: Yoldas KareYakalayici gibi 640x480 okuyup JPEG'e basar. */
+    static final int FRAME_W = 640;
+    static final int FRAME_H = 480;
+
     private DaemonFrame captureLocked(long timeoutMs, int jpegQuality) {
-        long t0 = System.currentTimeMillis();
+        final long t0 = System.currentTimeMillis();
         if (!ensureLoaded()) return null;
-        Object cam = null;
-        boolean callbackSet = false;
-        boolean enabled = false;
-        boolean started = false;
-        int id = -1;
+        final int id = surroundCameraId();
         try {
-                id = surroundCameraId();
-                Class<?> callbackClass = Class.forName(CALLBACK_CLASS, true, loader);
-                cam = openCamera(id, callbackClass);
-                if (cam == null) return null;
-                final Class<?> cbClass = callbackClass;
-                final CountDownLatch latch = new CountDownLatch(1);
-                final AtomicReference<FrameBox> box = new AtomicReference<>();
-                InvocationHandler h = new InvocationHandler() {
-                    @Override
-                    public Object invoke(Object proxy, Method method, Object[] args) {
-                        try {
-                            String n = method.getName();
-                            if ("onPreview".equals(n) && args != null && args.length >= 4) {
-                                Object data = args[1];
-                                Object w = args[2];
-                                Object hh = args[3];
-                                if (data instanceof byte[] && w instanceof Number && hh instanceof Number) {
-                                    int width = ((Number) w).intValue();
-                                    int height = ((Number) hh).intValue();
-                                    int size = NvFrame.nv21Size(width, height);
-                                    if (width > 0 && height > 0 && ((byte[]) data).length >= size) {
-                                        FrameBox fb = new FrameBox();
-                                        // Kutuphane tamponu yeniden kullaniyor: kopyala.
-                                        fb.data = java.util.Arrays.copyOf((byte[]) data, size);
-                                        fb.w = width;
-                                        fb.h = height;
-                                        box.set(fb);
-                                        latch.countDown();
-                                    }
-                                }
-                                return null;
-                            }
-                            if ("hashCode".equals(n)) return System.identityHashCode(proxy);
-                            if ("equals".equals(n)) return proxy == (args != null && args.length > 0 ? args[0] : null);
-                            if ("toString".equals(n)) return "NobetciPreviewCallback";
-                            return null;
-                        } catch (Throwable t) {
-                            logNote("camera direct: callback hata " + describe(t));
-                            return null;
-                        }
-                    }
-                };
-                Object cb = Proxy.newProxyInstance(loader, new Class<?>[]{cbClass}, h);
-                cameraClass.getMethod("setPreviewCallback", cbClass).invoke(cam, cb);
-                callbackSet = true;
-                Object en = cameraClass.getMethod("enablePreviewCallback", int.class).invoke(cam, PREVIEW_INDEX);
-                if (!Boolean.TRUE.equals(en)) {
-                    logNote("camera direct: enablePreviewCallback rejected (camera id=" + id + ")");
-                    return null;
-                }
-                enabled = true;
-                Object prev = null;
-                try {
-                    prev = cameraClass.getMethod("isPreview").invoke(cam);
-                } catch (Throwable ignored) {
-                }
-                if (!Boolean.TRUE.equals(prev)) {
-                    Object sp = cameraClass.getMethod("startPreview").invoke(cam);
-                    if (!(sp == null ? true : Boolean.TRUE.equals(sp))) {
-                        logNote("camera direct: startPreview failed (camera id=" + id + ")");
-                        return null;
-                    }
-                }
-                started = true;
-                boolean got = latch.await(Math.max(500L, timeoutMs), TimeUnit.MILLISECONDS);
-                if (!got) {
-                    logNote("camera direct: no frame in " + timeoutMs + "ms (camera id=" + id + ")");
-                    return null;
-                }
-                FrameBox fb = box.get();
-                if (fb == null) return null;
-                int sw = fb.w;
-                int sh = fb.h;
-                if (!NvFrame.isSurroundStrip(sw, sh)) {
-                    logNote("camera direct: camera id=" + id + " " + sw + "x" + sh + " surround strip degil");
-                    return null;
-                }
-                byte[] grid = NvFrame.stripToGrid(fb.data, sw, sh);
-                int gw = NvFrame.gridWidth(sw);
-                int gh = NvFrame.gridHeight(sh);
-                int[] luma = NvFrame.lumaThumbGrid(grid, gw, gh, THUMB_W, THUMB_H);
-                ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(65536, gw * gh / 8));
-                YuvImage yuv = new YuvImage(grid, ImageFormat.NV21, gw, gh, null);
-                int q = Math.max(10, Math.min(100, jpegQuality));
-                boolean ok = yuv.compressToJpeg(new Rect(0, 0, gw, gh), q, out);
-                if (!ok) {
-                    logNote("camera direct: compressToJpeg false (" + gw + "x" + gh + ")");
-                    return null;
-                }
-                byte[] jpeg = out.toByteArray();
-                long ms = System.currentTimeMillis() - t0;
-                String note = "strip=" + sw + "x" + sh + " grid=" + gw + "x" + gh + " id=" + id;
-                logNote("camera direct: camera id=" + id + " " + sw + "x" + sh + " -> " + gw + "x" + gh
-                        + " jpeg " + jpeg.length + " B " + ms + "ms");
-                return new DaemonFrame(jpeg, gw, gh, luma, THUMB_W, THUMB_H, ms, note);
-            } catch (InvocationTargetException ite) {
-                Throwable c = ite.getCause() != null ? ite.getCause() : ite;
-                logNote("camera direct: hata (id=" + id + ") " + brief(c));
-                return null;
-            } catch (Throwable t) {
-                logNote("camera direct: hata (id=" + id + ") " + brief(t));
-                return null;
-            } finally {
-                if (cam != null) {
-                    if (enabled) {
-                        try {
-                            cameraClass.getMethod("disablePreviewCallback", int.class).invoke(cam, PREVIEW_INDEX);
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                    if (started) {
-                        try {
-                            cameraClass.getMethod("stopPreview").invoke(cam);
-                        } catch (Throwable ignored) {
-                        }
-                    }
+            // Yoldas yolu: AVMCamera.startPreview() yalniz bir SurfaceTexture/Surface
+            // eklendiyse calisiyor (addTexture). EGL + SurfaceTexture okuma GL
+            // thread'inde yapilir; kareler oradan CPU'ya alinir.
+            return AvmEglOkuyucu.glThreadte(new AvmEglOkuyucu.Is<DaemonFrame>() {
+                @Override
+                public DaemonFrame run() {
+                    AvmEglOkuyucu okuyucu = new AvmEglOkuyucu();
+                    Object cam = null;
+                    boolean started = false;
+                    int slot = -1;
                     try {
-                        cameraClass.getMethod("close").invoke(cam);
-                    } catch (Throwable ignored) {
+                        okuyucu.kur();
+                        cam = openCamera(id, null);
+                        if (cam == null) return null;
+                        Method addTex = cameraClass.getMethod("addTexture",
+                                android.graphics.SurfaceTexture.class, int.class);
+                        boolean added = false;
+                        for (int s : new int[]{1, 0, 2, 3, 4, 5, 6}) {
+                            Object r = addTex.invoke(cam, okuyucu.yuzey(), s);
+                            if (Boolean.TRUE.equals(r)) {
+                                added = true;
+                                slot = s;
+                                break;
+                            }
+                        }
+                        if (!added) {
+                            logNote("camera direct: addTexture reddedildi (camera id=" + id + ")");
+                            return null;
+                        }
+                        // Olum olaylari icin bos callback (Yoldas da yalniz olum dinler).
+                        try {
+                            Class<?> ev = Class.forName("android.hardware.AVMCamera$IEventCallback", true, loader);
+                            cameraClass.getMethod("setEventCallback", ev).invoke(cam, (Object) null);
+                        } catch (Throwable ignored) {
+                        }
+                        Object sp = cameraClass.getMethod("startPreview").invoke(cam);
+                        if (!(sp == null || Boolean.TRUE.equals(sp))) {
+                            logNote("camera direct: startPreview failed (camera id=" + id + " slot=" + slot + ")");
+                            return null;
+                        }
+                        started = true;
+                        if (!okuyucu.kareBekle(Math.max(500L, timeoutMs))) {
+                            logNote("camera direct: no frame in " + timeoutMs + "ms (camera id=" + id + ")");
+                            return null;
+                        }
+                        byte[] raw = okuyucu.oku(FRAME_W, FRAME_H);
+                        // glReadPixels alt satirdan baslar: dikey cevir.
+                        byte[] rgba = new byte[raw.length];
+                        int rowBytes = FRAME_W * 4;
+                        for (int y = 0; y < FRAME_H; y++) {
+                            System.arraycopy(raw, (FRAME_H - 1 - y) * rowBytes, rgba, y * rowBytes, rowBytes);
+                        }
+                        int[] luma = rgbaLumaThumb(rgba, FRAME_W, FRAME_H, THUMB_W, THUMB_H);
+                        android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
+                                FRAME_W, FRAME_H, android.graphics.Bitmap.Config.ARGB_8888);
+                        bmp.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(rgba));
+                        ByteArrayOutputStream out = new ByteArrayOutputStream(65536);
+                        int q = Math.max(10, Math.min(100, jpegQuality));
+                        boolean ok = bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, q, out);
+                        bmp.recycle();
+                        if (!ok) {
+                            logNote("camera direct: jpeg compress false (" + FRAME_W + "x" + FRAME_H + ")");
+                            return null;
+                        }
+                        byte[] jpeg = out.toByteArray();
+                        long ms = System.currentTimeMillis() - t0;
+                        String note = "egl=" + FRAME_W + "x" + FRAME_H + " slot=" + slot + " id=" + id;
+                        logNote("camera direct: camera id=" + id + " " + FRAME_W + "x" + FRAME_H
+                                + " slot=" + slot + " egl -> jpeg " + jpeg.length + " B " + ms + "ms");
+                        return new DaemonFrame(jpeg, FRAME_W, FRAME_H, luma, THUMB_W, THUMB_H, ms, note);
+                    } catch (InvocationTargetException ite) {
+                        Throwable c = ite.getCause() != null ? ite.getCause() : ite;
+                        logNote("camera direct: hata (id=" + id + ") " + brief(c));
+                        return null;
+                    } catch (Throwable t) {
+                        logNote("camera direct: hata (id=" + id + ") " + brief(t));
+                        return null;
+                    } finally {
+                        if (cam != null) {
+                            if (started) {
+                                try {
+                                    cameraClass.getMethod("stopPreview").invoke(cam);
+                                } catch (Throwable ignored) {
+                                }
+                            }
+                            try {
+                                cameraClass.getMethod("close").invoke(cam);
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                        try {
+                            okuyucu.kapat();
+                        } catch (Throwable ignored) {
+                        }
                     }
                 }
+            });
+        } catch (Throwable t) {
+            logNote("camera direct: hata (id=" + id + ") " + brief(t));
+            return null;
+        }
+    }
+
+    /** RGBA (ust satir ilk) -> tw x th ortalama luma (0..255), NvFrame.lumaThumbGrid ile ayni olcek. */
+    static int[] rgbaLumaThumb(byte[] rgba, int w, int h, int tw, int th) {
+        int[] out = new int[tw * th];
+        if (rgba == null || w <= 0 || h <= 0 || tw <= 0 || th <= 0) return out;
+        for (int ty = 0; ty < th; ty++) {
+            int y0 = ty * h / th;
+            int y1 = Math.max(y0 + 1, (ty + 1) * h / th);
+            for (int tx = 0; tx < tw; tx++) {
+                int x0 = tx * w / tw;
+                int x1 = Math.max(x0 + 1, (tx + 1) * w / tw);
+                long sum = 0;
+                int n = 0;
+                for (int y = y0; y < y1; y += 2) {
+                    int row = y * w * 4;
+                    for (int x = x0; x < x1; x += 2) {
+                        int i = row + x * 4;
+                        int r = rgba[i] & 0xFF;
+                        int g = rgba[i + 1] & 0xFF;
+                        int b = rgba[i + 2] & 0xFF;
+                        sum += (299 * r + 587 * g + 114 * b) / 1000;
+                        n++;
+                    }
+                }
+                out[ty * tw + tx] = n == 0 ? 0 : (int) (sum / n);
             }
+        }
+        return out;
     }
 
     @Override

@@ -115,6 +115,10 @@
         </receiver>
 
         <receiver
+            android:name=".DaemonStartReceiver"
+            android:exported="true" />
+
+        <receiver
             android:name=".WatchdogReceiver"
             android:exported="false" />
 

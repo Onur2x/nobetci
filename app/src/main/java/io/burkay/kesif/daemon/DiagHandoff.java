@@ -93,6 +93,42 @@ public final class DiagHandoff {
         }
     }
 
+    /**
+     * Uygulamanin Trace loglarini (park/log.txt ve log_eski.txt) bulur: once
+     * appFilesDir altinda, sonra /storage/* uzerindeki (SD karti UUID'li birim)
+     * Android/data/&lt;pkg&gt;/files/kayit/park klasorlerinde arar. Uygulama sureci
+     * neden oldu (crash/watchdog/bellek) tani handoff'unda gorunsun diye.
+     */
+    public static File[] appTraceSources(File appFilesDir, String pkg) {
+        File[] out = new File[2];
+        try {
+            java.util.List<File> dirs = new java.util.ArrayList<File>();
+            if (appFilesDir != null) dirs.add(new File(appFilesDir, "kayit/park"));
+            if (pkg != null && !pkg.trim().isEmpty()) {
+                String p = pkg.trim();
+                File storage = new File("/storage");
+                File[] roots = storage.listFiles();
+                if (roots != null) {
+                    for (File r : roots) {
+                        if (r == null || !r.isDirectory()) continue;
+                        File d = new File(r, "Android/data/" + p + "/files/kayit/park");
+                        if (!dirs.contains(d)) dirs.add(d);
+                    }
+                }
+            }
+            for (File d : dirs) {
+                File log = new File(d, "log.txt");
+                if (!log.isFile()) continue;
+                out[0] = log;
+                File old = new File(d, "log_eski.txt");
+                if (old.isFile()) out[1] = old;
+                return out;
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
     /** Dosyanin son maxBytes'lik kismi (ilk yarim satir atilir); yoksa null. */
     public static String tailText(File f, int maxBytes) {
         if (f == null || !f.isFile()) return null;

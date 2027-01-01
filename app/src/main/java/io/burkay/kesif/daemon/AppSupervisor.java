@@ -52,9 +52,15 @@ public final class AppSupervisor {
         return lastSec <= 0 || nowSec - lastSec >= Math.max(1L, cooldownSec);
     }
 
-    /** Komut: calisiyorsa dokunma, gerekirse am start -n <pkg>/.MainActivity. */
+    /**
+     * Komut: calisiyorsa dokunma; surec yok/bayat ise uygulamayi ARKA PLANDA
+     * baslat. Eskiden burada "am start -n <pkg>/.MainActivity" vardi; her
+     * relaunch MainActivity'yi ve ekrani aciyordu. Simdi yalnizca exported
+     * DaemonStartReceiver'a yayin gider; aktivite acilmaz.
+     */
     public static String activityCommand(String pkg) {
-        return "am start -n " + pkg + "/.MainActivity";
+        return "am broadcast -a io.burkay.kesif.action.START_BACKGROUND -n "
+                + pkg + "/.DaemonStartReceiver";
     }
 
     /**

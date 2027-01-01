@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 2027-01-01 — "Kendiliginden aciliyor" duzeltmesi: supervisor/ADB arka plan baslatma + uygulama Trace tani
+
+- `AppSupervisor.activityCommand` artik `am start -n <pkg>/.MainActivity` degil
+  `am broadcast -a io.burkay.kesif.action.START_BACKGROUND -n <pkg>/.DaemonStartReceiver`;
+  daemon relaunch'i MainActivity'yi ve ekrani (`FLAG_TURN_SCREEN_ON`) acmaz.
+- Yeni `DaemonStartReceiver` (manifest exported=true): UserClose isareti varsa hicbir sey
+  yapmaz; yoksa WatchdogReceiver + KeepAliveService + ControlLoop'u baslatir, Trace'e
+  "supervisor arka plan baslatma" yazar.
+- `AdbHelper.startApp` da ayni arka plan yayinini kullanir (eskiden `am start` + ekran
+  uyandirma; ADB bekcisi 45 sn'de bir calistirinca UI/ekran aciyordu).
+- `DiagHandoff.appTraceSources`: uygulama Trace loglari (`kayit/park/log.txt`,
+  `log_eski.txt`; appFilesDir ve `/storage/*/Android/data/<pkg>/files` altinda aranir)
+  `daemon_log.txt` handoff'una eklendi; surec neden oldu (crash/watchdog/bellek) artik
+  `DAEMON LOG` parcalarinda gorunur.
+- Testler: `DaemonCoreTest` supervisor komutu UI acmamali + appTraceSources bulma testleri.
+
 ## 2027-01-01 — Yoldas "Gece Nobeti" modu: NobetAyarlari + NobetMotoru (Faz 2/3 iskeleti)
 
 - `NobetAyarlari` (saf Java): `nobet/acik` (varsayilan false — acik degilse hicbir yeni yol

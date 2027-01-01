@@ -172,6 +172,34 @@ public class DaemonCoreTest {
         assertTrue(AppSupervisor.cooldownElapsed(100L, 0L, 60L));
         assertFalse(AppSupervisor.cooldownElapsed(130L, 100L, 60L));
         assertTrue(AppSupervisor.cooldownElapsed(160L, 100L, 60L));
+        // Supervisor komutu UI/aktivite ACMAMALI; arka plan yayini kullanmali.
+        String cmd = AppSupervisor.activityCommand("io.burkay.kesif");
+        assertTrue(cmd.startsWith("am broadcast "));
+        assertTrue(cmd.contains("io.burkay.kesif.action.START_BACKGROUND"));
+        assertTrue(cmd.contains("-n io.burkay.kesif/.DaemonStartReceiver"));
+        assertFalse(cmd.contains("am start"));
+        assertFalse(cmd.contains("MainActivity"));
+    }
+
+    @Test
+    public void diagHandoffFindsAppTraceSources() throws Exception {
+        File files = Files.createTempDirectory("nobetci-appfiles").toFile();
+        File park = new File(files, "kayit/park");
+        assertTrue(park.mkdirs());
+        File log = new File(park, "log.txt");
+        File old = new File(park, "log_eski.txt");
+        Files.write(log.toPath(), "uygulama\n".getBytes(StandardCharsets.UTF_8));
+        File[] none = DiagHandoff.appTraceSources(
+                Files.createTempDirectory("nobetci-appfiles-bos").toFile(), "io.burkay.kesif.yok");
+        assertNull(none[0]);
+        assertNull(none[1]);
+        // pkg null olsa bile ilk kaynak appFilesDir altindan bulunur.
+        File[] found = DiagHandoff.appTraceSources(files, null);
+        assertEquals(log.getAbsolutePath(), found[0].getAbsolutePath());
+        assertNull(found[1]);
+        Files.write(old.toPath(), "eski\n".getBytes(StandardCharsets.UTF_8));
+        found = DiagHandoff.appTraceSources(files, null);
+        assertEquals(old.getAbsolutePath(), found[1].getAbsolutePath());
     }
 
     @Test

@@ -636,12 +636,18 @@ public final class AdbHelper {
         }
     }
 
-    /** Uygulamayi baslatir; gerekirse once ekrani uyandirir. */
+    /**
+     * Uygulamayi ARKA PLANDA baslatir (UI/ekran acmaz). Eskiden burada
+     * "am start -n <pkg>/.MainActivity" vardi; ADB bekcisi 45 sn'de bir
+     * calistirinca uygulama/ekran kendiliginden aciliyordu. Artik yalnizca
+     * DaemonStartReceiver'a yayin gider; UserClose isareti varsa receiver
+     * hicbir sey baslatmaz.
+     */
     public static boolean startApp(Context c) {
         AdbClient cl = conn(c);
         if (cl == null) return false;
-        wakeVehicle(cl);
-        cl.shell("am start -n " + PKG + "/.MainActivity", T);
+        cl.shell("am broadcast -a " + DaemonStartReceiver.ACTION
+                + " -n " + PKG + "/.DaemonStartReceiver", T);
         return true;
     }
 

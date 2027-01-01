@@ -544,7 +544,9 @@ public final class NobetciDaemon {
         // 5) Diagnostics handoff: uygulama istegi varsa log/tani kopyasi
         try {
             File hd = new File(cfg.handoffDir);
-            if (DiagHandoff.serve(hd, now, logFile, errFile, wlFile, stateFile, lifeFile, logOld)) {
+            File[] appTrace = DiagHandoff.appTraceSources(cfg.appDir(), cfg.appPkg);
+            if (DiagHandoff.serve(hd, now, logFile, appTrace[0], appTrace[1],
+                    errFile, wlFile, stateFile, lifeFile, logOld)) {
                 handoffs++;
                 logLine("diagnostics: daemon log handed to app (" + hd.getAbsolutePath() + ")");
             }

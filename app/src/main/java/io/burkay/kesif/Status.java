@@ -186,6 +186,16 @@ public final class Status {
             o.put("dmCameraLastCaptureMs", pr.getString("dm_camera_last_capture_ms", ""));
             o.put("dmCamErr", pr.getString("dm_cam_err", ""));
             o.put("ekranProbe", pr.getString("dm_ekran_probe", ""));
+            o.put("nobet", pr.getString("dm_nobet", ""));
+            o.put("nobetDurum", pr.getString("dm_nobet_durum", ""));
+            o.put("nobetKaynak", pr.getString("dm_nobet_kaynak", ""));
+            o.put("nobetTespit", pr.getString("dm_nobet_tespit", ""));
+            o.put("nobetOlay", pr.getString("dm_nobet_olay", ""));
+            o.put("nobetKareMs", pr.getString("dm_nobet_kare_ms", ""));
+            o.put("nobetIslemMs", pr.getString("dm_nobet_islem_ms", ""));
+            o.put("nobetSonYon", pr.getString("dm_nobet_son_yon", ""));
+            o.put("nobetModel", pr.getString("dm_nobet_model", ""));
+            o.put("nobetDurumJson", pr.getString("dm_nobet_durum_json", ""));
             o.put("dmMotionTriggers", pr.getString("dm_motion_triggers", ""));
             o.put("dmEvents", pr.getString("dm_events", ""));
             o.put("dmQueued", pr.getString("dm_queued", ""));

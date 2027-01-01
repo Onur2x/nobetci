@@ -1,5 +1,37 @@
 # CHANGELOG
 
+## 2027-01-01 — Yoldas "Gece Nobeti" modu: NobetAyarlari + NobetMotoru (Faz 2/3 iskeleti)
+
+- `NobetAyarlari` (saf Java): `nobet/acik` (varsayilan false — acik degilse hicbir yeni yol
+  calismaz), `maske` (0..15 bolge listesi; bos = tumu), `nesne` (kisi/arac/hayvan/sessiz),
+  `hassasiyet` 0..100, `isik`, `kaynak` (avm:5|sl7:mozaik|kamera), `izleme_dk` 3..60,
+  `kare_ms` 200..5000, `islem_ms` 100..5000. Gecersiz degerler varsayilana duser ve
+  `notlar`a yazilir; `nobet_` / `nobet.` onekleri de kabul edilir. `DaemonConfig` icine
+  `nobet` alani olarak baglandi.
+- `NobetMotoru`: Yoldas durum adlariyla (kapali/bekliyor/veriYok/izliyor/mesgul/ogreniyor/
+  hata/algilama/kareYok/geri/modelYok/maskeYok/yuk) on eleme (4x4 bolge luma farki, maske,
+  isik/parlaklik engeli) + yalniz tetikte ve `kare_ms` gectiyse model. Tetikte olay
+  (`OLAY_ARALIK_MS` 60 sn) ve `durumJson` (durum, kareMs, islemMs, kaynak, sonOlayMs,
+  sonYon, model, sha256, olay, tespit).
+- `NobetMotoru.TfliteTespit`: EfficientDet-lite0 (320x320 UINT8 giris, 4 cikti) TFLite
+  Interpreter'a reflection ile erisir; model `<daemon dir>/nobet/efficientdet-lite0-v1.tflite`
+  yoksa `modelYok`. Shell UID `app_process` icinde native TFLite kutuphanesi yuklenemezse
+  durum `hata` doner (NOT_TESTED; APK icindeki .so app_process'e extract edilmez).
+- `NobetciDaemon`: baslangicta `nobet: kapali/ACIK` logu; `reloadConfigIfChanged` ayarlari
+  motora gecirir; basarili kamera karesinden sonra `nobet/acik=true` ise `nobetTick`:
+  on eleme -> model -> tetikte `nobet.tespit:` logu, `EkranNobeti.gorev(pid, 32hex kimlik,
+  izlemeDk*60000+12000)` ile ekran gorevi, olay deposuna `nobet` kaydi (sessiz modda kuyruga
+  girmez) ve `nobet.olay:` logu. State'e `nobet`, `nobet_durum`, `nobet_kaynak`,
+  `nobet_tespit`, `nobet_olay`, `nobet_kare_ms`, `nobet_islem_ms`, `nobet_son_yon`,
+  `nobet_son_olay_ms`, `nobet_model`, `nobet_durum_json` eklendi.
+- `AdbHelper`/`Status`: DURUM'a `nobet*` alanlari (nobet, nobetDurum, nobetKaynak,
+  nobetTespit, nobetOlay, nobetKareMs, nobetIslemMs, nobetSonYon, nobetModel,
+  nobetDurumJson).
+- Testler: `NobetAyarlariTest` (6), `NobetMotoruTest` (9; stub model ile on eleme, isik
+  engeli, maske, cooldown, modelYok, yon). Cihazda test edilmedi (NOT_TESTED). Gozlem:
+  daemon kare araligi hala `camera_interval_ms` (4 sn); `nobet/kare_ms` yalniz model
+  cagrisini sinirlar.
+
 ## 2027-01-01 — Kamera kok nedeni: log sink sonsuz ozyinelemesi (StackOverflowError)
 
 - Cihaz kaniti (build-128, daemon 13748): devralmada `kamera: kare yok (timeout/izin/kamera

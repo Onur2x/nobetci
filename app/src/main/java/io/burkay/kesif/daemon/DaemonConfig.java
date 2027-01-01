@@ -67,6 +67,9 @@ public final class DaemonConfig {
     public String handoffDir = DEFAULT_HANDOFF_DIR;
     public String beaconFile = DEFAULT_BEACON;
 
+    /** Yoldas "Gece Nobeti" ayarlari: nobet/acik varsayilan false (regresyon yok). */
+    public NobetAyarlari nobet = NobetAyarlari.defaults();
+
     public String appBeaconPath() {
         return beaconFile;
     }
@@ -142,6 +145,7 @@ public final class DaemonConfig {
         appPkg = str(m, "app_pkg", appPkg);
         handoffDir = str(m, "handoff_dir", handoffDir);
         beaconFile = str(m, "beacon_file", beaconFile);
+        nobet = NobetAyarlari.fromMap(m);
     }
 
     private static long lng(Map<String, String> m, String k, long def, long min) {

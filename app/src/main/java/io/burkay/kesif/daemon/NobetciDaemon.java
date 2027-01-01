@@ -121,6 +121,11 @@ public final class NobetciDaemon {
     private String camLastErr = "";
     /** Ekran yetenek probe JSON'u (bilgi amacli; ekrani degistirmez). */
     private String ekranProbe = "";
+    // nobet (Yoldas "Gece Nobeti" modu; nobet/acik=false iken hicbir yolu calismaz)
+    private NobetMotoru nobet;
+    private long nobetNextMs;
+    private String nobetNotlarSon = "";
+    private boolean nobetAcikLoglandi;
     private long camFrames;
     private long camLastBytes;
     private long camLastMs;
@@ -373,6 +378,27 @@ public final class NobetciDaemon {
             ekranProbe = "{\"hata\":\"" + t.getClass().getSimpleName() + "\"}";
             logLine("ekran probe hata: " + t.getClass().getSimpleName());
         }
+        try {
+            nobet = new NobetMotoru(cfg.nobet, new File(dir, "nobet"), new PowerWakeLock.LogSink() {
+                @Override
+                public void log(String msg) {
+                    NobetciDaemon.this.logLine(msg);
+                }
+            });
+            nobetAcikLoglandi = cfg.nobet.acik;
+            logLine(nobetAcikLoglandi
+                    ? "nobet: ACIK kaynak=" + cfg.nobet.kaynak + " izleme=" + cfg.nobet.izlemeDk + "dk nesne="
+                    + cfg.nobet.nesne + " hassasiyet=" + cfg.nobet.hassasiyet + " isik=" + cfg.nobet.isik
+                    + " kare_ms=" + cfg.nobet.kareMs + " maske=" + (cfg.nobet.maske.isEmpty() ? "-" : cfg.nobet.maske)
+                    : "nobet: kapali (nobet/acik=false)");
+            if (!cfg.nobet.notlar.isEmpty()) {
+                nobetNotlarSon = cfg.nobet.notlar.toString();
+                logLine("nobet ayar notlari: " + nobetNotlarSon);
+            }
+        } catch (Throwable t) {
+            nobet = null;
+            logLine("nobet motoru acilamadi: " + t.getClass().getSimpleName());
+        }
         long er = elapsedRealtime();
         long up = uptimeMillis();
         if (er > 0 && up > 0) prevSuspendedMs = ParkWakePolicy.deepSleepMs(er, up);
@@ -411,6 +437,17 @@ public final class NobetciDaemon {
                 if (motionTriggers > 0 && !cfg.motionEnabled) {
                     // hareket kapatildi: yeni tetikleme olmaz, ring temizlenir
                     preRing.clear();
+                }
+                if (nobet != null) {
+                    nobet.ayarlariGuncelle(cfg.nobet);
+                    if (nobetAcikLoglandi != cfg.nobet.acik) {
+                        nobetAcikLoglandi = cfg.nobet.acik;
+                        logLine("nobet: " + (cfg.nobet.acik ? "ACIK" : "kapali"));
+                    }
+                }
+                if (!cfg.nobet.notlar.isEmpty() && !cfg.nobet.notlar.toString().equals(nobetNotlarSon)) {
+                    nobetNotlarSon = cfg.nobet.notlar.toString();
+                    logLine("nobet ayar notlari: " + nobetNotlarSon);
                 }
             }
         } catch (Throwable t) {
@@ -624,6 +661,15 @@ public final class NobetciDaemon {
         camLastCaptureMs = f.captureMs > 0 ? f.captureMs : capMs;
         nextCamMs = now + cfg.cameraIntervalMs;
 
+        if (cfg.nobet.acik && nobet != null && (nobetNextMs == 0 || now >= nobetNextMs)) {
+            nobetNextMs = now + cfg.nobet.kareMs;
+            try {
+                nobetTick(now, f);
+            } catch (Throwable t) {
+                logLine("nobet istisna: " + AvmCameraGrabber.brief(t));
+            }
+        }
+
         MotionDetector.Result mr = motion.evaluate(f.luma, f.lw, f.lh, now, cfg);
         boolean trigger = mr.trigger;
 
@@ -694,6 +740,66 @@ public final class NobetciDaemon {
                 logLine("kare: " + f.jpegW + "x" + f.jpegH + " jpeg=" + f.jpeg.length + "B sure="
                         + camLastCaptureMs + "ms hareket=" + mr.reason());
             }
+        }
+    }
+
+    /** Yoldas "Gece Nobeti" karesi: on eleme -> (tetikse) model -> tespit/olay/ekran gorevi. */
+    private void nobetTick(long now, DaemonFrame f) {
+        NobetMotoru.Sonuc s = nobet.isle(f, now);
+        if (!s.tetik) {
+            if (nobet.olaySayisi() == 0 && camFrames % 15 == 1) {
+                logLine("nobet: durum=" + s.durum + " kare=" + s.kareMs + "ms islem=" + s.islemMs
+                        + "ms kaynak=" + cfg.nobet.kaynak + " tespit=" + (s.tespit == null || s.tespit.isEmpty() ? "-" : s.tespit));
+            }
+            return;
+        }
+        long ts = System.currentTimeMillis();
+        String kimlik = yeniKimlik();
+        logLine("nobet.tespit: " + s.sinif + " skor=" + s.skor + " yon=" + s.yon + " durum=" + s.durum
+                + " kare=" + s.kareMs + "ms islem=" + s.islemMs + "ms kaynak=" + cfg.nobet.kaynak);
+        try {
+            long sure = cfg.nobet.izlemeMs() + 12_000L;
+            boolean ok = EkranNobeti.gorev(new PowerWakeLock.LogSink() {
+                @Override
+                public void log(String msg) {
+                    NobetciDaemon.this.logLine(msg);
+                }
+            }, parseLong(pid, 0L), kimlik, sure, uptimeMillis(), new File(EkranNobeti.LEASE_FILE), new File(EkranNobeti.LOCK_FILE),
+                    new File(EkranNobeti.DARK_STAMP), new File(EkranNobeti.EKRAN_LOG));
+            logLine("nobet: ekran gorevi " + (ok ? "basladi" : "reddedildi") + " kimlik=" + kimlik
+                    + " sure=" + (sure / 1000L) + "sn");
+        } catch (Throwable t) {
+            logLine("nobet: ekran gorevi hata: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        if (store != null) {
+            File ev = store.newEventDir(ts);
+            File cur = EventStore.saveFrame(ev, "olay.jpg", f.jpeg);
+            String msg = "nobet tespit: " + s.sinif + " skor=" + s.skor + " yon=" + s.yon
+                    + " kaynak=" + cfg.nobet.kaynak + " islem=" + s.islemMs + "ms";
+            if (cur != null && !cfg.nobet.sessiz()) {
+                EventStore.Item it = store.enqueue(cur, "Nobetci: nobet", msg, 4, "nobet", ev.getName(), ts);
+                if (it != null) nextQueueMs = System.currentTimeMillis();
+            }
+            int evTrim = store.trimEvents(cfg.eventMax, cfg.eventMaxBytes);
+            int qTrim = store.trimQueue(cfg.eventMax, cfg.eventMaxBytes);
+            logLine("nobet.olay: " + ev.getName() + " sinif=" + s.sinif + " skor=" + s.skor + " yon=" + s.yon
+                    + " sessiz=" + cfg.nobet.sessiz() + " kuyruk=" + store.pendingCount()
+                    + (evTrim > 0 ? " arsiv_atilan=" + evTrim : "") + (qTrim > 0 ? " kuyruk_atilan=" + qTrim : ""));
+        } else {
+            logLine("nobet.olay: depo yok, kayit tutulamadi");
+        }
+    }
+
+    /** 32 hex karakterlik rastgele olay kimligi (uyari ekrani nobetIs). */
+    private static String yeniKimlik() {
+        try {
+            byte[] b = new byte[16];
+            new java.security.SecureRandom().nextBytes(b);
+            StringBuilder sb = new StringBuilder(32);
+            for (byte x : b) sb.append(String.format("%02x", x & 0xff));
+            return sb.toString();
+        } catch (Throwable t) {
+            return String.format("%032x", System.nanoTime());
         }
     }
 
@@ -1027,6 +1133,19 @@ public final class NobetciDaemon {
         sb.append("camera_last_capture_ms=").append(camLastCaptureMs).append('\n');
         sb.append("camera_last_err=").append(camLastErr).append('\n');
         sb.append("ekran_probe=").append(oneLine(ekranProbe)).append('\n');
+        if (nobet != null) {
+            sb.append("nobet=").append(cfg.nobet.acik ? 1 : 0).append('\n');
+            sb.append("nobet_durum=").append(nobet.durum()).append('\n');
+            sb.append("nobet_kaynak=").append(nobet.kaynak()).append('\n');
+            sb.append("nobet_tespit=").append(oneLine(nobet.sonTespit())).append('\n');
+            sb.append("nobet_olay=").append(nobet.olaySayisi()).append('\n');
+            sb.append("nobet_kare_ms=").append(nobet.kareMs()).append('\n');
+            sb.append("nobet_islem_ms=").append(nobet.islemMs()).append('\n');
+            sb.append("nobet_son_yon=").append(nobet.sonYon()).append('\n');
+            sb.append("nobet_son_olay_ms=").append(nobet.sonOlayMs()).append('\n');
+            sb.append("nobet_model=").append(nobet.modelAdi()).append('\n');
+            sb.append("nobet_durum_json=").append(oneLine(nobet.durumJson())).append('\n');
+        }
         sb.append("motion_triggers=").append(motionTriggers).append('\n');
         sb.append("events=").append(store == null ? 0 : store.eventCount()).append('\n');
         sb.append("queued=").append(store == null ? 0 : store.pendingCount()).append('\n');

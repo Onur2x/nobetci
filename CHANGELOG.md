@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 2027-01-01 — Kamera kok nedeni: log sink sonsuz ozyinelemesi (StackOverflowError)
+
+- Cihaz kaniti (build-128, daemon 13748): devralmada `kamera: kare yok (timeout/izin/kamera
+  kapali)` yazildi ama `AvmCameraGrabber`'in `camera direct:` satirlarindan hicbiri loga
+  dusmedi. Kok neden: `NobetciDaemon` constructor'inda `AvmCameraGrabber`'a verilen anonim
+  `LogSink.log(String msg)` govdesi ciplak `log(msg)` dedigi icin kendini cagiriyordu
+  (sonsuz ozyineleme -> StackOverflowError); `AvmCameraGrabber.logNote` bunu `catch(Throwable)`
+  ile yuttugu icin tanı satirlari hic yazilmiyordu (31.12 build-122'de captureTick'in yakaladigi
+  `StackOverflowError` de buradan).
+- Duzeltme: `NobetciDaemon.this.logLine(msg)` (dis sinifin synchronized log metodu). Davranis
+  degismedi; artik `kamera direct: ...` satirlari loga yazilir ve gercek kamera hatasi gorunur.
+  Cihazda test edilmedi (NOT_TESTED).
+
 ## 2027-01-01 — Faz 1 iskeleti: EkranNobeti (probe, kira dosyasi, parktaKapali saf Java)
 
 - Yoldas plani Faz 1 (`nobet/acik=false` iken hicbir davranis degismez):

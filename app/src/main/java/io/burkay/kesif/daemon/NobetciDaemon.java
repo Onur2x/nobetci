@@ -195,7 +195,10 @@ public final class NobetciDaemon {
                 : (injected ? null : new AvmCameraGrabber(new PowerWakeLock.LogSink() {
                     @Override
                     public void log(String msg) {
-                        log(msg);
+                        // DIKKAT: burada ciplak "log(msg)" bu anonim metodun kendisini cagirir
+                        // (sonsuz ozyineleme -> StackOverflowError; AvmCameraGrabber.logNote bunu
+                        // yutunca 'camera direct:' satirlari hic yazilmazdi). Dis sinifa acikca git.
+                        NobetciDaemon.this.logLine(msg);
                     }
                 }));
     }

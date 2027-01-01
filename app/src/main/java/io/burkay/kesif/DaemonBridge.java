@@ -95,8 +95,19 @@ public final class DaemonBridge {
                 + "app_supervisor_cooldown_ms=60000\n"
                 + "app_pkg=" + AdbHelper.PKG + "\n"
                 + "ntfy_server=" + srv + "\n"
-                + "ntfy_topic=" + tp.trim() + "\n";
+                + "ntfy_topic=" + tp.trim() + "\n"
+                + "app_ver=" + cleanConf(Diag.appVersion(c)) + "\n"
+                // Uygulama kapaliyken daemon kontrol konusundaki imzali komutlari dogrular.
+                // Not: conf /data/local/tmp'de shell UID tarafindan okunur; bu anahtar
+                // cihaz uzerinde root olmayan diger uygulamalara kapali olmali (SECURITY.md).
+                + "cmd_key=" + cleanConf(CmdAuth.key(c)) + "\n";
         return sb;
+    }
+
+    /** Conf satir degeri: satir sonu/CR temizlenir. */
+    private static String cleanConf(String s) {
+        if (s == null) return "";
+        return s.replace("\r", "").replace("\n", "").trim();
     }
 
     /** Conf dosyasini atomik yazar; launcher /data/local/tmp'ye kopyalar. */

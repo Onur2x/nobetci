@@ -82,7 +82,8 @@ public final class NobetciDaemon {
     private volatile boolean stop;
 
     // yapilandirma / calisma durumu
-    private DaemonConfig cfg = DaemonConfig.defaults();
+    private volatile DaemonConfig cfg = DaemonConfig.defaults();
+    private NobetciKontrol kontrol;
     private long confModified;
     private long confLength = -1;
     private int cfgReloads;
@@ -104,7 +105,7 @@ public final class NobetciDaemon {
     private File appBeaconFile;
     private File userClosedFile;
     private boolean userClosedSeen;
-    private boolean appAlive;
+    private volatile boolean appAlive;
     private long appBeaconAge = -1;
     private boolean tookOver;
     private int handoffs;
@@ -280,6 +281,14 @@ public final class NobetciDaemon {
                 + " baslangic=" + iso(startedMs));
         initRuntime();
         writeState(0, System.currentTimeMillis());
+        // Uygulama kapaliyken kontrol konusunu (&lt;topic&gt;-c) dinleyen thread.
+        // appAlive=true iken komut islemez; cevabi uygulamadaki ControlLoop verir.
+        try {
+            kontrol = new NobetciKontrol(this, new File(dir, "nobetci_daemon.nonces"));
+            kontrol.baslat();
+        } catch (Throwable t) {
+            logLine("kontrol dinleyici baslatilamadi: " + t.getClass().getSimpleName());
+        }
         long lastHbMs = System.currentTimeMillis();
 
         try {
@@ -312,6 +321,7 @@ public final class NobetciDaemon {
                 sleepTo(t0 + LOOP_MS);
             }
         } finally {
+            if (kontrol != null) kontrol.durdur();
             releaseWakeLock("cikis");
             writeState(beats, System.currentTimeMillis());
             cleanup();
@@ -845,7 +855,44 @@ public final class NobetciDaemon {
         }
     }
 
-    private String daemonPhoto(long now) {
+    // ---- kontrol dinleyicisi (NobetciKontrol) erisimcileri
+
+    DaemonConfig config() {
+        return cfg;
+    }
+
+    boolean isStopping() {
+        return stop;
+    }
+
+    boolean isAppAlive() {
+        return appAlive;
+    }
+
+    void daemonLog(String msg) {
+        logLine(msg);
+    }
+
+    /** stateText + extraState (tek anlik goruntu); kontrol DURUM'u bunu kullanir. */
+    String durumMetni(long now) {
+        String base = stateText(pid, uid, VERSION, beats, now, startedMs, wrapperPid);
+        StringBuilder sb = new StringBuilder(base);
+        if (!base.endsWith("\n")) sb.append('\n');
+        sb.append(extraState(now));
+        return sb.toString();
+    }
+
+    File[] diagKaynaklari() {
+        File[] appTrace = DiagHandoff.appTraceSources(cfg.appDir(), cfg.appPkg);
+        return new File[]{logFile, appTrace[0], appTrace[1], errFile, wlFile, stateFile, lifeFile, logOld};
+    }
+
+    String daemonPhotoKontrol(long now) {
+        if (appAlive) return "hata: uygulama canli (kamera uygulamada)";
+        return daemonPhoto(now);
+    }
+
+    private synchronized String daemonPhoto(long now) {
         if (appAlive) return "hata: uygulama canli (kamera uygulamada)";
         if (camera == null) return "hata: kamera yok";
         DaemonFrame f;

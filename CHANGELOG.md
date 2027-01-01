@@ -1,5 +1,25 @@
 # CHANGELOG
 
+## 2027-01-01 — Uygulama kapaliyken daemon kontrol konusunu dinler (stat/dlog/dfoto)
+
+- Yeni `daemon/NobetciKontrol`: daemon icinde ayri thread `<ntfy_topic>-c` konusunu
+  `DaemonNtfy.stream` (GET `/<topic>/json?since=..`, 75 sn okuma zaman asimi, 429'da 180 sn,
+  hata backoff 5..30 sn) ile dinler. Uygulama canliyken (beacon taze) komut islemez; cevabi
+  `ControlLoop` verir, cift cevap olmaz. Kullanici uygulamayi kapatinca (UserClose) beklemeden
+  devralir.
+- Guvenlik: `CmdAuth.verifyPure` (HMAC-SHA256, 300 sn pencere, tek kullanimlik nonce).
+  Nonce defteri shell UID'nin yazabildigi `/data/local/tmp/nobetci_daemon.nonces` dosyasinda;
+  stream yeniden baglandiginda ayni mesaj icin ikinci ACK gitmez (gorulen nonce LRU 200).
+- Anahtar `DaemonBridge.buildConf` -> `cmd_key=` (ve `app_ver=`) conf satirlariyla daemon'a
+  gider; anahtar yok/zayifse daemon kontrol konusuna baglanmaz, imzasiz komut kabul etmez.
+- Komutlar: `stat` -> `DURUM` (t=st, `daemonOnly:true`, state+extraState alanlari `dm*`);
+  `dlog` -> `DAEMON LOG` (DiagHandoff.build, 3500 bayt parca, 1300 ms ara) + `ACK`;
+  `dfoto` -> `DAEMON FOTO` + `ACK`. Diger komutlar `FAILED` ACK "uygulama kapali; daemon
+  yalnizca stat/dlog/dfoto destekler". Hatali imza/suresi gecmis komut `FAILED`/`EXPIRED`.
+- `DiagHandoff.build` saf fonksiyona cikarildi (dosya yazmadan test edilebilir).
+- Birim test: `KontrolKomutTest` (satir ayristirma, DURUM/ACK JSON, nonce replay/restart,
+  handoff, conf anahtarlari). Cihaz testi NOT_TESTED (build-134).
+
 ## 2027-01-01 — Yoldas kamera yolu: AVMCamera.addTexture + SurfaceTexture/EGL okuyucu
 
 - Yoldas PanoramaKamera/KareYakalayici bytecode'undan cikarildi: `AVMCamera.startPreview()`

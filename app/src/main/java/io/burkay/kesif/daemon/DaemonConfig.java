@@ -63,6 +63,10 @@ public final class DaemonConfig {
 
     public String ntfyServer = DEFAULT_SERVER;
     public String ntfyTopic = DEFAULT_TOPIC;
+    /** Uygulamanin komut imza anahtari (ayar/cmd_key); bos/zayifsa daemon komut kabul etmez. */
+    public String cmdKey = "";
+    /** Uygulama surumu (DURUM cevabindaki ver alani icin; bilgi amacli). */
+    public String appVer = "";
     public String appPkg = DEFAULT_PKG;
     public String handoffDir = DEFAULT_HANDOFF_DIR;
     public String beaconFile = DEFAULT_BEACON;
@@ -142,6 +146,8 @@ public final class DaemonConfig {
         supervisorCooldownMs = lng(m, "app_supervisor_cooldown_ms", supervisorCooldownMs, 1000L);
         ntfyServer = str(m, "ntfy_server", ntfyServer);
         ntfyTopic = str(m, "ntfy_topic", ntfyTopic);
+        cmdKey = str(m, "cmd_key", cmdKey);
+        appVer = str(m, "app_ver", appVer);
         appPkg = str(m, "app_pkg", appPkg);
         handoffDir = str(m, "handoff_dir", handoffDir);
         beaconFile = str(m, "beacon_file", beaconFile);

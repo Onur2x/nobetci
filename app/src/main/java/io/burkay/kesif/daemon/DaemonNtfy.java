@@ -1,11 +1,14 @@
 package io.burkay.kesif.daemon;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
@@ -16,7 +19,66 @@ import java.nio.charset.StandardCharsets;
  */
 public final class DaemonNtfy {
 
+    /** ntfy NDJSON akis satiri (Ntfy.LineConsumer ile ayni sozlesme). */
+    public interface LineConsumer {
+        void onLine(String line);
+    }
+
+    /** stream() donusu: okuma zaman asimi (baglanti sessiz kaldi; yeniden baglan). */
+    public static final int STREAM_TIMEOUT = -2;
+
     private DaemonNtfy() {
+    }
+
+    /**
+     * Ntfy.java stream() karsiligi: GET /<topic>/json?since=<epoch> (ndjson, uzun sureli).
+     * Donus: 0 = sunucu akisi normal kapatti, 429 = kota, -1 = hata, STREAM_TIMEOUT = okuma zaman asimi.
+     */
+    public static int stream(String server, String topic, long sinceSec, LineConsumer h, int readTimeoutMs) {
+        if (topic == null || topic.trim().isEmpty()) return -1;
+        HttpURLConnection c = null;
+        try {
+            String srv = norm(server);
+            c = (HttpURLConnection) new URL(srv + "/" + topic.trim()
+                    + "/json?since=" + Math.max(0L, sinceSec)).openConnection();
+            c.setRequestMethod("GET");
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(Math.max(1000, readTimeoutMs));
+            c.setRequestProperty("Accept", "application/x-ndjson");
+            int code = c.getResponseCode();
+            if (code == 429) return 429;
+            if (code != 200) return code;
+            BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
+            try {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    if (line.isEmpty()) continue;
+                    try {
+                        h.onLine(line);
+                    } catch (Throwable ignored) {
+                        // Tek bozuk satir akisi kesmesin.
+                    }
+                }
+            } finally {
+                try {
+                    r.close();
+                } catch (Throwable ignored) {
+                }
+            }
+            return 0;
+        } catch (SocketTimeoutException e) {
+            return STREAM_TIMEOUT;
+        } catch (Throwable e) {
+            String m = String.valueOf(e.getMessage());
+            return m.contains("429") ? 429 : -1;
+        } finally {
+            if (c != null) {
+                try {
+                    c.disconnect();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
     }
 
     public static String sendMessage(String server, String topic, String title, String body,

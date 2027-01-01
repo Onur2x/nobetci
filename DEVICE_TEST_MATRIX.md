@@ -103,6 +103,17 @@ guvenlik siniri), ag izleme acik, hareket acik, supervisor acik, WiFi keepalive 
 | J.3 | Supervisor relaunch | Uygulama kabuktan kaldirilmis (beacon bayat); 30 sn+ | `dmRelaunch` artar (`am start -n io.burkay.kesif/.MainActivity`); cooldown 60 sn | GECTI (dolayli: 31.12 18:29:28 TR `relaunch: service stale (beacon age 131s)`, uygulama `am start` ile 18:29:29'da geri geldi; 30.12'de `not running` + `Can't find service: activity` hatasi `AppSupervisor` taze-beacon duzeltmesiyle giderildi, relaunch=0) — ANCAK kullanici kaydirarak kapatinca relaunch ISTENMEZ; yedek tespit `c5e871f` sonrasi NOT_TESTED |
 | J.4 | Diag handoff | PWA `dlog` veya uygulama `requestDiag` | `diagnostics/daemon_log.request` → `daemon_log.txt` (<= 6000 bayt); ntfy `DAEMON LOG` duz mesaj parcalari; `dmHandoffs` artar | GECTI (dolayli: `dlog` 2-9 parca duz mesaj, `dmHandoffs` 1→3, ACK `tani gonderildi (2 parca)`; otomatik gonderim eklendi, 429 kapisi `9187279`) |
 
+## build-134 — uygulama kapaliyken daemon kontrol konusu (NOT_TESTED)
+
+| ID | Test | Nasil | Beklenen | Durum |
+|---|---|---|---|---|
+| K.1 | Uygulama kapali `stat` | Uygulamayi kapat (UserClose); PWA `stat` | DURUM (`daemonOnly:true`, `t:"st"`, `dmPid` daemon pid) + ACK COMPLETED | NOT_TESTED |
+| K.2 | Uygulama kapali `dlog` | PWA `dlog` | ACK EXECUTING → `DAEMON LOG` parcalari (3500 B) → ACK COMPLETED | NOT_TESTED |
+| K.3 | Uygulama kapali `dfoto` | PWA `dfoto` | ACK EXECUTING → `DAEMON FOTO` (`ok foto ...` veya dürüst `hata:`) → ACK COMPLETED/FAILED | NOT_TESTED |
+| K.4 | Uygulama acikken cift cevap yok | Uygulama acik; PWA `stat` | Yalniz uygulama cevap verir; daemon sessiz kalir | NOT_TESTED |
+| K.5 | Imzasiz/sahte komut | Kontrol konusuna imzasiz JSON | Reddedilir (FAILED ACK), komut calismaz | NOT_TESTED |
+| K.6 | Ayni komut yeniden teslim | Stream kesilip yeniden baglanir | Ikinci ACK/ikinci DURUM yok (gorulen nonce) | NOT_TESTED |
+
 ## Asama 3-5 (ozet)
 
 - Ag/WiFi: salt okunur ag erisimi testi (WiFi ayarlarina dokunulmaz) — NOT_TESTED.

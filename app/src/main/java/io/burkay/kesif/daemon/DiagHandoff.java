@@ -26,38 +26,43 @@ public final class DiagHandoff {
     private DiagHandoff() {
     }
 
+    /** Kaynaklardan handoff metnini uretir (dosyaya yazmaz; daemon dlog komutu da kullanir). */
+    public static synchronized String build(long nowMs, File... sources) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("daemon handoff at ").append(nowMs).append('\n');
+        if (sources != null) {
+            int budget = MAX_TOTAL_BYTES;
+            int idx = 0;
+            for (File f : sources) {
+                if (f == null) continue;
+                int perSource = idx == 0 ? MAX_LOG_BYTES : MAX_SOURCE_BYTES;
+                idx++;
+                String head = "=== " + f.getAbsolutePath() + " ("
+                        + (f.isFile() ? f.length() : 0) + " bytes) ===\n";
+                int room = budget - head.length();
+                if (room < 120) {
+                    sb.append("... (tani boyut siniri: diger kaynaklar atlandi)\n");
+                    break;
+                }
+                int cap = Math.min(perSource, room);
+                String body = tailText(f, cap);
+                sb.append(head);
+                if (body == null || body.isEmpty()) sb.append("(yok/bos)\n");
+                else sb.append(body).append('\n');
+                budget -= head.length() + (body == null ? 0 : body.length()) + 2;
+            }
+        }
+        return sb.toString();
+    }
+
     /** Istek varsa handoff dosyasini yazar; yazdiysa true. Hata asla firlatmaz. */
-    public static boolean serve(File dir, long nowMs, File... sources) {
+    public static synchronized boolean serve(File dir, long nowMs, File... sources) {
         if (dir == null) return false;
         try {
             File req = new File(dir, REQUEST);
             if (!req.isFile()) return false;
             if (!dir.isDirectory()) dir.mkdirs();
-            StringBuilder sb = new StringBuilder();
-            sb.append("daemon handoff at ").append(nowMs).append('\n');
-            if (sources != null) {
-                int budget = MAX_TOTAL_BYTES;
-                int idx = 0;
-                for (File f : sources) {
-                    if (f == null) continue;
-                    int perSource = idx == 0 ? MAX_LOG_BYTES : MAX_SOURCE_BYTES;
-                    idx++;
-                    String head = "=== " + f.getAbsolutePath() + " ("
-                            + (f.isFile() ? f.length() : 0) + " bytes) ===\n";
-                    int room = budget - head.length();
-                    if (room < 120) {
-                        sb.append("... (tani boyut siniri: diger kaynaklar atlandi)\n");
-                        break;
-                    }
-                    int cap = Math.min(perSource, room);
-                    String body = tailText(f, cap);
-                    sb.append(head);
-                    if (body == null || body.isEmpty()) sb.append("(yok/bos)\n");
-                    else sb.append(body).append('\n');
-                    budget -= head.length() + (body == null ? 0 : body.length()) + 2;
-                }
-            }
-            byte[] data = sb.toString().getBytes(StandardCharsets.UTF_8);
+            byte[] data = build(nowMs, sources).getBytes(StandardCharsets.UTF_8);
             File out = new File(dir, OUTPUT);
             File tmp = new File(dir, OUTPUT + ".tmp");
             if (!writeFile(tmp, data)) {
